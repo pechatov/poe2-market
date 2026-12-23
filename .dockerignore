@@ -1,0 +1,8 @@
+*
+!nas/
+nas/*
+!nas/*.py
+!integration/
+integration/*
+!integration/poe2_prices.py
+!Dockerfile

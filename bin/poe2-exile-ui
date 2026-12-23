@@ -1,0 +1,199 @@
+#!/usr/bin/env python3
+"""Steam launch wrapper: shared host XWayland session for PoE2, Exile UI, and Exiled Exchange 2."""
+import os
+from pathlib import Path
+import re
+import shutil
+import signal
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+
+data = Path(os.environ.get('XDG_DATA_HOME', Path.home() / '.local/share')) / 'exile-ui'
+state = Path(os.environ.get('XDG_STATE_HOME', Path.home() / '.local/state')) / 'exile-ui'
+state.mkdir(parents=True, exist_ok=True)
+
+if sys.argv[1:] == ['--settings']:
+    (data / 'settings.request').touch()
+    sys.exit(0)
+
+if len(sys.argv) == 1:
+    os.execvp('steam', ['steam', 'steam://rungameid/2694490'])
+
+args = sys.argv[1:]
+try:
+    game_index = next(i for i, arg in enumerate(args) if Path(arg).name.lower() in
+                      ('pathofexilesteam.exe', 'pathofexile.exe', 'pathofexile_x64steam.exe'))
+except StopIteration:
+    sys.exit('Exile UI: could not identify the Path of Exile executable in Steam command')
+
+
+def winpath(path):
+    return 'Z:' + str(path).replace('/', '\\')
+
+
+def sync_wine_desktop_title(stop_event, log):
+    """Rename Wine's virtual desktop X11 window so Exiled Exchange 2 attaches to 'Path of Exile 2'."""
+    seen = set()
+    while not stop_event.is_set():
+        try:
+            out = subprocess.run(
+                ['xdotool', 'search', '--name', '^ExileUI - Wine desktop$'],
+                capture_output=True, text=True, timeout=5,
+            )
+            if out.returncode == 0:
+                for wid in out.stdout.split():
+                    if wid in seen:
+                        continue
+                    subprocess.run(
+                        ['xdotool', 'set_window', '--name', 'Path of Exile 2', wid],
+                        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=5,
+                    )
+                    subprocess.run(
+                        ['xprop', '-id', wid, '-f', '_NET_WM_NAME', '8u',
+                         '-set', '_NET_WM_NAME', 'Path of Exile 2'],
+                        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=5,
+                    )
+                    seen.add(wid)
+                    log.write(f'[poe2-exile-ui] Renamed Wine desktop window {wid} to "Path of Exile 2"\n')
+                    log.flush()
+        except OSError as exc:
+            log.write(f'[poe2-exile-ui] Title sync warning: {exc}\n')
+            log.flush()
+            return
+        except subprocess.SubprocessError:
+            pass
+        stop_event.wait(0.5)
+
+
+def maybe_start_exiled_exchange(log):
+    """Ensure Exiled Exchange 2 is running on the same host XWayland display."""
+    if os.environ.get('POE2_NO_EXILED_EXCHANGE') == '1':
+        return None
+    ee_bin = Path.home() / '.local/bin/exiled-exchange-2'
+    if not ee_bin.is_file():
+        return None
+    already = subprocess.run(
+        ['pgrep', '-x', 'exiled-exchange'],
+        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+    )
+    if already.returncode == 0:
+        log.write('[poe2-exile-ui] Exiled Exchange 2 already running; reusing existing instance.\n')
+        log.flush()
+        return None
+    ee_log = (state / 'exiled-exchange-2.log').open('w')
+    ee_env = os.environ.copy()
+    for var in ('ELECTRON_RUN_AS_NODE', 'LD_PRELOAD', 'LD_LIBRARY_PATH',
+                'STEAM_RUNTIME', 'STEAM_ZENITY', 'SDL_VIDEODRIVER'):
+        ee_env.pop(var, None)
+    log.write('[poe2-exile-ui] Starting Exiled Exchange 2 on host XWayland.\n')
+    log.flush()
+    proc = subprocess.Popen(
+        [str(ee_bin)],
+        env=ee_env,
+        stdout=ee_log,
+        stderr=subprocess.STDOUT,
+        start_new_session=True,
+    )
+    return proc, ee_log
+
+
+def stop_exiled_exchange(ee_started):
+    """Cleanly terminate the Exiled Exchange 2 process group started for this session."""
+    if ee_started is None:
+        return
+    ee_proc, ee_log = ee_started
+    try:
+        os.killpg(ee_proc.pid, signal.SIGTERM)
+    except ProcessLookupError:
+        pass
+    try:
+        ee_proc.wait(timeout=3)
+    except subprocess.TimeoutExpired:
+        try:
+            os.killpg(ee_proc.pid, signal.SIGKILL)
+        except ProcessLookupError:
+            pass
+        try:
+            ee_proc.wait(timeout=2)
+        except subprocess.TimeoutExpired:
+            pass
+    ee_log.close()
+
+
+if not (data / 'autohotkey/AutoHotkeyU64.exe').is_file() or not (data / 'app/Exile UI.ahk').is_file():
+    sys.exit('Exile UI is not installed. Run install.py from poe-overlay-2.0 first.')
+
+game = Path(args[game_index])
+env = os.environ.copy()
+# Run Proton directly on host XWayland (:0) inside a 3440x1440 Wine virtual desktop
+# so Exile UI (inside Wine) and Exiled Exchange 2 (native XWayland) share one X11 server.
+env.update({'PROTON_ENABLE_WAYLAND': '0', 'PROTON_USE_WAYLAND': '0',
+            'PROTON_USE_XALIA': '0', 'DXVK_HDR': '0', 'DISABLE_HDR_WSI': '1',
+            'DISABLE_GAMESCOPE_WSI': '1', 'WINEDEBUG': '-all'})
+env.pop('ENABLE_HDR_WSI', None)
+env.pop('ENABLE_GAMESCOPE_WSI', None)
+env['EXILE_UI_DATA'] = winpath(data)
+env['EXILE_UI_GAME'] = winpath(game)
+env['EXILE_UI_GAME_ARGS'] = subprocess.list2cmdline(args[game_index + 1:])
+
+# The pixel checks require a stable, supported resolution and SDR colors.
+prefix = Path(env['STEAM_COMPAT_DATA_PATH']) / 'pfx'
+for config in (prefix / 'drive_c/users').glob('*/Documents/My Games/Path of Exile 2/poe2_production_Config.ini'):
+    original = config.read_text()
+    updated = original
+    for key, value in {'fullscreen': 'false', 'borderless_windowed_fullscreen': 'true',
+                       'resolution_width': '3440', 'resolution_height': '1440', 'hdr': 'false'}.items():
+        updated = re.sub(rf'^{key}=.*$', f'{key}={value}', updated, flags=re.M)
+    if updated != original:
+        backup = state / 'backups/poe2-before-launch.ini'
+        backup.parent.mkdir(exist_ok=True)
+        if not backup.exists():
+            shutil.copy2(config, backup)
+        config.write_text(updated)
+
+command = args[:game_index] + ['explorer.exe', '/desktop=ExileUI,3440x1440',
+          winpath(data / 'autohotkey/AutoHotkeyU64.exe'), '/ErrorStdOut',
+          winpath(data / 'integration/launch.ahk')]
+
+with tempfile.TemporaryDirectory(prefix='ocr-', dir=state) as spool, (state / 'session.log').open('w') as log:
+    env['EXILE_UI_OCR'] = winpath(spool)
+    worker = subprocess.Popen([sys.executable, str(data / 'integration/ocr-worker.py'),
+                               spool, str(data / 'tessdata')], stdout=log, stderr=log)
+    workers = [worker]
+    favours = data / 'integration/favours.py'
+    if favours.is_file():
+        workers.append(subprocess.Popen([sys.executable, '-B', str(favours), spool,
+                                         str(data / 'tessdata')], stdout=log, stderr=log))
+    ee_started = maybe_start_exiled_exchange(log)
+    stop_title_sync = threading.Event()
+    title_thread = threading.Thread(
+        target=sync_wine_desktop_title, args=(stop_title_sync, log), daemon=True,
+    )
+    title_thread.start()
+    result_code = 0
+
+    def handle_stop(signum, _frame):
+        raise SystemExit(128 + signum)
+
+    signal.signal(signal.SIGTERM, handle_stop)
+    signal.signal(signal.SIGINT, handle_stop)
+
+    try:
+        result = subprocess.run(command, env=env, stdout=log, stderr=subprocess.STDOUT)
+        result_code = result.returncode
+    finally:
+        stop_title_sync.set()
+        title_thread.join(timeout=2)
+        for child in workers:
+            child.terminate()
+        for child in workers:
+            try:
+                child.wait(timeout=15)
+            except subprocess.TimeoutExpired:
+                child.kill()
+                child.wait()
+        stop_exiled_exchange(ee_started)
+sys.exit(result_code)

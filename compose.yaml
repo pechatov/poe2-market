@@ -1,0 +1,28 @@
+name: poe2-services
+services:
+  prices:
+    build: .
+    image: poe2-services:1
+    restart: unless-stopped
+    user: "${POE_UID:-3000}:${POE_GID:-3000}"
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 384m
+    pids_limit: 64
+    environment:
+      POE_LEAGUE: "${POE_LEAGUE:-Conquerors of Wraeclast}"
+    volumes:
+      - ./data:/data
+    ports:
+      - "${POE_LAN_IP:-127.0.0.1}:30126:8080"
+    healthcheck:
+      test: ["CMD","python","-c","import urllib.request; urllib.request.urlopen('http://127.0.0.1:8080/health',timeout=4).close()"]
+      interval: 1m
+      timeout: 8s
+      retries: 3
+      start_period: 2m
+    logging:
+      options:
+        max-size: "3m"
+        max-file: "3"
