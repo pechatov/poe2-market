@@ -8,8 +8,8 @@ import sys
 import xml.etree.ElementTree as ET
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "integration"))
-import inventory as inv
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
+from poe2_market import inventory as inv
 
 CLASSES = {"Gloves": "gloves", "Boots": "boots", "Warstaff": "quarterstaves", "TrapTool": "traps", "Focus": "foci", "Staff": "staves",
            "CrestShield": "crest shields", "TowerShield": "tower shields", "Body Armour": "body armours"}

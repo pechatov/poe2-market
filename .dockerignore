@@ -2,7 +2,9 @@
 !nas/
 nas/*
 !nas/*.py
-!integration/
-integration/*
-!integration/poe2_prices.py
+!src/
+src/*
+!src/poe2_market/
+src/poe2_market/*
+!src/poe2_market/poe2_prices.py
 !Dockerfile

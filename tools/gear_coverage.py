@@ -4,9 +4,9 @@ from pathlib import Path
 import sys
 import time
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "integration"))
-import inventory as inv
-import inventory_market as market
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
+from poe2_market import inventory as inv
+from poe2_market import inventory_market as market
 
 
 def coverage():

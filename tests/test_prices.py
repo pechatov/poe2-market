@@ -7,11 +7,10 @@ import unittest
 from pathlib import Path
 from unittest.mock import Mock, patch
 
-import favours as ui
-import favours_market as market
-import favours_prices as prices
+from poe2_market import favours_market as market
+from poe2_market import favours_prices as prices
 
-from poe2_prices import GROUPS
+from poe2_market.poe2_prices import GROUPS
 
 os.environ.setdefault("POE_LEAGUE", "L")
 from collect import normalize
@@ -69,47 +68,6 @@ class PriceTests(unittest.TestCase):
         self.assertEqual(set(data["prices"]), {"Runes", "SoulCores", "Idols", "Abyss"})
         self.assertEqual(list(map(float, data["prices"]["Runes"])), [4.5, 63, 0.2])
 
-    def test_local_only(self):
-        self.doc["stamp"] -= 7201
-        prices.write_snapshot(self.doc, self.path)
-        trade, pool = Mock(), Mock()
-        with (
-            patch.object(market, "get", side_effect=AssertionError),
-            patch.object(ui, "publish"),
-        ):
-            m = market.Market("L", trade)
-            items = [
-                ui.Offer(0, 0, 1, 1, "Omen", group="Omen"),
-                ui.Offer(1, 0, 1, 1, "Shortsword", "Redbeak", "Unique"),
-            ]
-            job = ui.PriceUpdates(self.frame, items, m, pool)
-            job.step()
-            self.assertEqual([o.price for o in items], [0.75, 5])
-            self.assertTrue(all(o.source == "local_old" for o in items))
-            pool.submit.assert_not_called()
-            trade.prices.assert_not_called()
-
-    def test_fallback_one_item(self):
-        trade = Mock()
-        trade.prices.return_value = [("divine", 1), ("chaos", 2), ("exalted", 30)]
-        m = market.Market("L", trade)
-        items = [
-            ui.Offer(0, 0, 1, 1, "Omen", group="Omen"),
-            ui.Offer(1, 0, 1, 1, "Ring", "Missing", "Unique"),
-        ]
-        with (
-            patch.object(market, "get", side_effect=AssertionError),
-            ui.ThreadPoolExecutor(max_workers=2) as pool,
-        ):
-            job = ui.PriceUpdates(self.frame, items, m, pool)
-            job.step()
-            self.assertEqual(list(job.jobs), [items[1].item])
-            next(iter(job.jobs.values())).result(timeout=2)
-            job.step()
-        self.assertEqual([o.price for o in items], [0.75, 30])
-        self.assertEqual([o.source for o in items], ["local", "trade"])
-        trade.prices.assert_called_once()
-
     def test_wrong_league_variant_and_base(self):
         self.assertIsNone(prices.PriceBook("Other").lookup("Omen", ""))
         book = prices.PriceBook("L")
@@ -139,7 +97,7 @@ class PriceTests(unittest.TestCase):
                 prices.sync(self.path)
         self.assertEqual(before, self.path.read_bytes())
         self.path.write_bytes(b"invalid")
-        with self.assertLogs("favours_prices", level="WARNING"):
+        with self.assertLogs("poe2_market.favours_prices", level="WARNING"):
             self.assertFalse(prices.PriceBook("L").stamp)
 
     def test_archive_and_rollback(self):

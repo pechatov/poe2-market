@@ -12,14 +12,14 @@ import urllib.error
 import urllib.request
 from pathlib import Path
 
-from poe2_prices import GROUPS, TABLE, positive, validate
+from .poe2_prices import GROUPS, TABLE, positive, validate
 
 log = logging.getLogger(__name__)
 PATH = (
     Path(os.environ.get("XDG_STATE_HOME", Path.home() / ".local/state"))
     / "exile-ui/favours-prices.sqlite3"
 )
-LOCAL_URL = Path(__file__).with_name("prices.url")
+LOCAL_URL = Path(os.getenv("XDG_DATA_HOME", Path.home() / ".local/share")) / "exile-ui/integration/prices.url"
 URL = os.environ.get("POE_PRICES_URL") or (
     LOCAL_URL.read_text().strip() if LOCAL_URL.is_file() else "http://127.0.0.1:30126/v1/prices"
 )
@@ -212,9 +212,13 @@ def export_stash(path=PATH):
             name.unlink(missing_ok=True)
 
 
-if __name__ == "__main__":
+def sync_and_export():
     try:
         sync()
     finally:
         if PATH.is_file():
             export_stash()
+
+
+if __name__ == "__main__":
+    sync_and_export()

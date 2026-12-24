@@ -11,7 +11,7 @@ import urllib.parse
 import urllib.request
 from pathlib import Path
 
-from poe2_prices import EXCHANGE, GROUPS, positive, validate
+from poe2_market.poe2_prices import EXCHANGE, GROUPS, positive, validate
 
 log = logging.getLogger(__name__)
 

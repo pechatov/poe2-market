@@ -12,7 +12,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import gear
 from collect import DATA, LEAGUE, collect
 
-from poe2_prices import validate
+from poe2_market.poe2_prices import validate
 
 log = logging.getLogger(__name__)
 

@@ -11,17 +11,19 @@ import time
 import urllib.error
 import urllib.request
 
-from favours_prices import PATH, URL, read_only
+from .favours_prices import PATH, URL, read_only
 
 MARKET = PATH.with_name("inventory-market.sqlite3")
 AGE = 86400
 COLORS = ("red", "yellow", "green", "purple")
+EDGES = (1, 3, 10)
+BANDS = dict(zip(COLORS, zip((0, *EDGES), (*EDGES, None))))
 ROLL = re.compile(r"\([+-]?\d+(?:\.\d+)?[-–][+-]?\d+(?:\.\d+)?\)")
 NUM = re.compile(r"\d+(?:\.\d+)?")
 
 
 def band(div):
-    return sum(div >= edge for edge in (1, 3, 10))
+    return sum(div >= edge for edge in EDGES)
 
 
 def signature(mods):

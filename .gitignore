@@ -11,3 +11,6 @@ data/
 trade/target/
 prices.url
 inventory-training*.jsonl
+build/
+dist/
+*.egg-info/

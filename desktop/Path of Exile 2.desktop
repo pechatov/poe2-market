@@ -1,9 +1,0 @@
-[Desktop Entry]
-Name=Path of Exile 2
-Comment=Play on Steam with Exile UI & Exiled Exchange 2
-Exec=poe2-exile-ui
-Icon=steam_icon_2694490
-Terminal=false
-Type=Application
-Categories=Game;
-Keywords=PoE;PoE2;Exile;Overlay;

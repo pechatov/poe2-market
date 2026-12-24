@@ -7,8 +7,8 @@ import time
 import unittest
 from unittest.mock import patch
 
-import inventory as inv
-import inventory_market as market
+from poe2_market import inventory as inv
+from poe2_market import inventory_market as market
 from test_inventory import gear
 
 os.environ.setdefault("POE_LEAGUE", "L")
