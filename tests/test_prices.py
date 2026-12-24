@@ -68,6 +68,44 @@ class PriceTests(unittest.TestCase):
         self.assertEqual(set(data["prices"]), {"Runes", "SoulCores", "Idols", "Abyss"})
         self.assertEqual(list(map(float, data["prices"]["Runes"])), [4.5, 63, 0.2])
 
+    def test_runeshape_prices(self):
+        self.doc["rows"].extend(
+            [
+                ["Expedition", "thaumaturgic-flux-19", "Thaumaturgic Flux (Level 19)", "", "", 0, None, 1.75],
+                ["UncutGems", "uncut-skill-gem-20", "Uncut Skill Gem (Level 20)", "", "", 0, None, 1030.5],
+                ["Verisium", "verisium", "Verisium", "", "", 0, None, 0.000025],
+                ["Forgemarks", "crimson-iron", "Crimson Iron", "", "", 0, None, 1.2],
+                ["Runes", "missing-rune", "Missing Rune", "", "", 0, None, None],
+                ["Breach", "dup-a", "Duplicate Item", "", "", 0, None, 10],
+                ["Fragments", "dup-b", "Duplicate Item", "", "", 0, None, 12],
+            ]
+        )
+        for cat in ("Expedition", "UncutGems", "Verisium", "Forgemarks", "Runes", "Breach", "Fragments"):
+            self.doc["counts"][cat] += 1
+        prices.write_snapshot(self.doc, self.path)
+        prices.export_runeshape(self.path)
+        dest = self.path.with_name("runeshape-prices.json")
+        data = json.loads(dest.read_text())
+        self.assertEqual(data["league"], "L")
+        self.assertEqual(data["stamp"], self.doc["stamp"])
+        self.assertEqual(data["prices"]["exalted orb"], "1.000000000")
+        self.assertEqual(data["prices"]["omen"], "0.750000000")
+        self.assertEqual(data["prices"]["thaumaturgic flux (level 19)"], "1.750000000")
+        self.assertEqual(data["prices"]["uncut skill gem (level 20)"], "1030.500000000")
+        self.assertEqual(data["prices"]["verisium"], "0.000025000")
+        self.assertEqual(data["prices"]["crimson iron"], "1.200000000")
+        self.assertNotIn("e-", data["prices"]["verisium"].lower())
+        self.assertNotIn("missing rune", data["prices"])
+        self.assertNotIn("duplicate item", data["prices"])
+        self.assertNotIn("shortsword", data["prices"])
+        self.assertNotIn("redbeak", data["prices"])
+
+    def test_sync_and_export_writes_both_files(self):
+        with patch.object(prices, "sync", return_value=False):
+            prices.sync_and_export()
+        self.assertTrue(self.path.with_name("stash-runes.json").is_file())
+        self.assertTrue(self.path.with_name("runeshape-prices.json").is_file())
+
     def test_wrong_league_variant_and_base(self):
         self.assertIsNone(prices.PriceBook("Other").lookup("Omen", ""))
         book = prices.PriceBook("L")

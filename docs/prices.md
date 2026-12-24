@@ -44,7 +44,7 @@ journalctl --user -u poe2-prices.service --no-pager -n 10
 
 Служба рассчитана на стандартный `~/.local/share`. Если заданы свои XDG-пути, поменяйте `ExecStart` в пользовательской копии службы и укажите тот же абсолютный `XDG_STATE_HOME` в `prices.env`, что и для игры.
 
-Каждые пять минут клиент проверяет ETag. При HTTP 304 он оставляет прежние данные. После проверки целостности новая база атомарно заменяет `~/.local/state/exile-ui/favours-prices.sqlite3`. Рядом создаётся `stash-runes.json` с **ценами**. В форке Exile UI одноимённый файл в `linux/integration` содержит **координаты** вкладок. История предложений и замеров времени пишется в `favours-history.sqlite3`.
+Каждые пять минут клиент проверяет ETag. При HTTP 304 он оставляет прежние данные. После проверки целостности новая база атомарно заменяет `~/.local/state/exile-ui/favours-prices.sqlite3`. Рядом создаются `stash-runes.json` (цены вкладок рун для Stash Ninja) и `runeshape-prices.json` (цены всех обменных категорий в Exalted для Rune Ninja / Runeshape Combinations). В форке Exile UI одноимённый `stash-runes.json` в `linux/integration` содержит **координаты** вкладок. История предложений и замеров времени пишется в `favours-history.sqlite3`.
 
 ## Рынок экипировки
 
