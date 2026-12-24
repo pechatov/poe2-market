@@ -5,6 +5,7 @@ Description=Synchronize the local PoE 2 market database from TrueNAS
 Type=oneshot
 EnvironmentFile=-%h/.config/exile-ui/prices.env
 ExecStart=/usr/bin/python3 -B %h/.local/share/exile-ui/integration/favours_prices.py
+ExecStart=-/usr/bin/python3 -B %h/.local/share/exile-ui/integration/inventory_market.py
 UMask=0077
 NoNewPrivileges=yes
 TimeoutStartSec=40

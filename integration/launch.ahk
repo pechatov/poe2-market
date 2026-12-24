@@ -29,6 +29,8 @@ Sleep, 5000
 Run, % """" A_AhkPath """ /ErrorStdOut """ root "\app\Exile UI.ahk""", % root "\app", UseErrorLevel, overlayPID
 If !ErrorLevel && FileExist(root "\integration\watch-overlay.ahk")
     Run, % """" A_AhkPath """ /ErrorStdOut """ root "\integration\watch-overlay.ahk""", % root "\app", UseErrorLevel
+If FileExist(root "\integration\linux-inventory.ahk")
+    Run, % """" A_AhkPath """ /ErrorStdOut """ root "\integration\linux-inventory.ahk""", % root "\app", UseErrorLevel
 Process, WaitClose, %gamePID%
 DetectHiddenWindows, On
 WinClose, % root "\app\Exile UI.ahk ahk_class AutoHotkey"

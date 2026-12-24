@@ -163,6 +163,10 @@ with tempfile.TemporaryDirectory(prefix='ocr-', dir=state) as spool, (state / 's
     worker = subprocess.Popen([sys.executable, str(data / 'integration/ocr-worker.py'),
                                spool, str(data / 'tessdata')], stdout=log, stderr=log)
     workers = [worker]
+    inventory = data / 'integration/inventory.py'
+    if inventory.is_file():
+        workers.append(subprocess.Popen([sys.executable, '-B', str(inventory), 'serve', spool],
+                                         stdout=log, stderr=log))
     favours = data / 'integration/favours.py'
     if favours.is_file():
         workers.append(subprocess.Popen([sys.executable, '-B', str(favours), spool,

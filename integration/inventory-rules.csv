@@ -1,0 +1,83 @@
+id,classes,pattern,T1,T2,T3,T4,T5+,label
+minion_level,sceptres|helmets|amulets,to Level of all Minion Skills,54,42,23,9,3,Уровни приспешников
+reservation,helmets|body armours,Spirit Reservation Efficiency,37,29,21,10,3,Эффективность резерва духа
+spirit,sceptres|amulets|body armours|boots|shields|foci,(?:increased|to) Spirit\b,32,25,17,9,4,Spirit
+ally_damage,sceptres,Allies in your Presence deal .*Damage,31,25,15,7,2,Урон союзников
+ally_speed,sceptres,Allies in your Presence have .*Speed,29,23,13,6,2,Скорость союзников
+ally_crit,sceptres,Allies in your Presence have .*Critical,16,12,8,4,1,Крит союзников
+ally_misc,sceptres,Allies in your Presence|Presence Area of Effect,16,12,6,2,0,Прочие бонусы ауры
+minions,*,Minions (?:have|deal|gain)|Minion Damage,23,18,12,6,1,Приспешники
+spell_level,*,to Level of all (?:\w+ )?Spell Skills,50,39,22,10,3,Уровни чар
+skill_level,*,to Level of all .*Skill,46,35,21,10,3,Уровни атак и других умений
+arrows,bows|quivers|crossbows,additional (?:Arrow|Projectile|Bolt),43,32,20,10,5,Дополнительные снаряды
+grenade,crossbows,Grenade Skills|Grenades have,24,18,11,6,1,Гранаты
+shade,daggers,maximum .*Shade|additional Shade|number of Shades|to Shade Limit,40,32,20,8,4,Тени
+extra,*,Gain .*Damage as Extra .*Damage,29,21,13,6,2,Дополнительный урон
+phys,attack,increased Physical Damage$,39,31,22,12,4,Физический урон оружия
+spell_damage,*,(?:more|increased) (?:Spell(?: Physical)?|Chaos|Cold|Fire|Lightning|Physical) Damage(?: with Spells)?$,27,20,13,7,2,Урон чар и стихий
+cast,*,increased Cast Speed$,24,18,12,6,2,Скорость сотворения чар
+spell_crit,*,Critical .*Spell|Spell Critical,22,17,11,6,2,Крит чар
+flat_phys,attack,Adds .*Physical Damage,35,27,18,10,4,Плоский физический урон
+flat_element,attack,Adds .*(?:Cold|Lightning|Fire|Chaos) Damage,29,22,15,9,3,Плоский стихийный или хаос урон
+flat,*,Adds .*Damage,27,21,12,5,1,Добавленный урон
+speed,*,increased Attack (?:and Cast )?Speed$,25,19,13,7,2,Скорость атак
+crit,*,Critical (?:Hit Chance|Damage Bonus|Strike Chance),24,18,11,6,2,Шанс или бонус крита
+projectile,*,(?:Projectile Speed|Damage with Bow Skills|Projectile Damage),19,14,8,4,1,Снаряды и луки
+attack_damage,*,(?:Elemental Damage with Attacks|Attack Damage|Damage with Attacks),23,18,11,5,2,Урон атак
+reload,crossbows,Reload Speed,16,12,7,3,1,Перезарядка
+rage,attack,to Maximum Rage,16,12,6,3,0,Максимум ярости
+fissure,attack,Fissure|Warcries Empower,20,16,8,4,1,Разломы и боевые кличи
+infusions,*,maximum number of .*Infusions,18,13,7,3,1,Стихийные заряды
+movement,boots,increased Movement Speed,40,31,15,4,-6,Скорость передвижения
+life,*,(?:to|increased) maximum Life,25,19,13,6,1,Жизнь
+mana,*,(?:to|increased) maximum Mana,13,10,7,3,1,Мана
+es_pct,*,increased (?:.* and )?(?:maximum )?Energy Shield$,29,22,15,7,2,Процент щита
+es,*,to (?:maximum )?Energy Shield$,26,20,14,6,1,Плоский щит
+def_pct,*,increased (?:Armour|Evasion Rating),20,15,10,5,1,Процент брони или уклонения
+def_flat,*,to (?:Armour|Evasion Rating),18,14,8,4,1,Плоская броня или уклонение
+block,*,(?:Block chance|chance to Block|(?:Life|Mana) gained when you Block),22,16,10,4,1,Блок
+chaos,*,to Chaos Resistance,21,16,10,5,1,Сопротивление хаосу
+all_res,*,all Elemental Resistances,25,20,14,7,2,Все сопротивления
+res_pair,*,to (?:Fire|Cold|Lightning|Chaos) and (?:Fire|Cold|Lightning|Chaos) Resistances,26,21,15,8,2,Два сопротивления
+res,*,to (?:Fire|Lightning|Cold) Resistance,16,12,8,4,1,Одно сопротивление
+all_attr,*,to all Attributes,23,18,12,6,2,Все атрибуты
+attr,*,to (?:Strength|Dexterity|Intelligence),16,12,8,4,1,Атрибут
+rarity,*,Rarity of Items found,24,18,11,5,2,Редкость предметов
+charm,belts,Charm Slot|additional Charm,26,18,10,5,1,Слоты оберегов
+flask,belts,Flask|Charm,16,12,6,3,0,Флаконы и обереги
+leech,*,Leech,9,7,4,2,0,Похищение
+regen,*,Regenerate|Regeneration Rate|Life Regeneration,8,6,4,2,0,Регенерация
+accuracy,*,to Accuracy Rating,9,6,4,1,-2,Меткость
+light,*,Light Radius,-2,-3,-4,-6,-8,Радиус света
+requirements,*,reduced Attribute Requirements,-2,-3,-4,-5,-7,Снижение требований
+kill,*,Gain [0-9.()–-]+ (?:Life|Mana) per enemy killed,-1,-2,-4,-6,-8,Плоское восстановление за убийство
+thorns,*,Thorns|Attacker takes|Reflects .*Damage,-2,-3,-4,-5,-6,Ответный урон вне профильной сборки
+stun,*,to Stun Threshold,4,2,0,-2,-4,Порог оглушения
+max_res,*,Maximum (?:Chaos|Cold|Fire|Lightning|Elemental) Resistance,30,22,15,8,3,Предел сопротивления
+mitigation,*,additional Physical Damage Reduction|Armour also applies,22,17,11,6,2,Снижение урона
+deflect,*,Deflection Rating,18,14,8,4,1,Отражение ударов
+recharge,*,Energy Shield Recharge,12,9,5,3,1,Перезарядка щита
+recoup,*,Recouped as|taken from Mana before Life,18,14,9,4,1,Возмещение урона
+caster_utility,*,Mana Cost Efficiency|Cooldown Recovery Rate|Arcane Surge|Curse Magnitudes|Spell Skills have .*Area of Effect,17,12,8,4,1,Эффективность чар
+traps,*,increased Trap Damage|with Traps|to Trap Limit|Traps have|Skills which throw Traps,26,20,13,7,2,Урон ловушек
+pierce,*,chance to Pierce,10,7,4,2,0,Пробивание
+minion_utility,*,Minions Revive|Offering Skills,10,7,4,2,0,Возрождение и подношения
+ailments,*,Avoid Elemental Ailments|Freeze Buildup|Flammability Magnitude|increased Poison Duration|chance to Shock,10,7,5,2,0,Состояния
+stun_utility,*,Avoid being Stunned|Stun Buildup|increased Stun Duration,6,4,2,0,-2,Оглушение
+reduced_duration,*,reduced .*Duration .*on You,3,1,0,-3,-5,Сокращение действия состояний
+hit_recovery,*,Life per Enemy Hit,4,2,1,0,-2,Плоское восстановление за удар
+remnant,*,Remnants,5,3,1,-1,-3,Остатки
+ambush,daggers,Ambushing (?:Hits|Skills)|Dagger Skills have|to maximum Darkness,24,17,12,6,2,Бонусы кинжалов
+parry,one hand swords|two hand swords,Parry|Parrying,24,17,12,6,2,Парирование
+aura,sceptres,Aura Skills have .*Magnitude,28,22,15,7,2,Сила аур
+jewel,jewels,Passive Skills|Jewel Socket|Magnitude of|Penetrate|Effect of|increased (?:Melee|Elemental|Area|Minion|Totem|Projectile) Damage|Rage on Melee Hit,24,18,12,5,1,Свойства самоцвета
+atlas,tablets|waystones|precursor tablets,Maps|Waystones|Pack Size|Quantity of Items|Monster Rarity|Tablets|Delirium|Breach|Ritual|Expedition|Experience Gain in Map|Found in Map,30,22,16,8,3,Свойства Атласа
+charges,charms|life flasks|mana flasks,Charges|Recovery|Duration|Effect|Recovered,25,17,11,5,2,Свойства флаконов и оберегов
+belt_effect,belts,Bonuses gained from .*Ring|Explicit Resistance Modifier Magnitudes,32,23,16,10,5,Усиление колец или сопротивлений
+augment,*,Effect of Socketed Augment Items,27,22,16,8,4,Усиление рун
+spell_utility,wands|staves|foci,Exposure Effect|Spell Skills to fire|Faster Curse Activation|Number of Summoned Totems,25,20,13,6,2,Эффекты чар
+puppet,sceptres,Puppet Master,32,23,15,8,2,Кукловод
+shape,talismans,Bonuses gained from Shapeshifting,29,23,15,8,2,Оборотничество
+charge,attack,Chance when you gain .*Charge|Gain Onslaught|Glory when,20,16,10,5,2,Заряды и боевые эффекты
+ailment_power,attack,Magnitude of .*Ailments you inflict,22,18,11,7,3,Сила состояний
+relic,relics,Honour|Sacred Water|Merchant|Relics|Room|Boon,28,23,16,8,3,Свойства реликвии

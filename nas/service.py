@@ -9,6 +9,7 @@ import time
 import urllib.error
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
+import gear
 from collect import DATA, LEAGUE, collect
 
 from poe2_prices import validate
@@ -85,6 +86,24 @@ class Handler(BaseHTTPRequestHandler):
         pass
 
     def do_GET(self):
+        if self.path == "/v1/gear":
+            snapshot = self.server.gear
+            if not snapshot:
+                self.send_error(503)
+                return
+            tag, payload = snapshot
+            if self.headers.get("If-None-Match") == f'"{tag}"':
+                self.send_response(304)
+                self.end_headers()
+                return
+            self.send_response(200)
+            self.send_header("ETag", f'"{tag}"')
+            self.send_header("Content-Encoding", "gzip")
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(payload)))
+            self.end_headers()
+            self.wfile.write(payload)
+            return
         if self.path not in ("/health", "/v1/prices"):
             self.send_error(404)
             return
@@ -132,6 +151,8 @@ def main():
     db.executescript(SCHEMA)
     server = ThreadingHTTPServer(("0.0.0.0", 8080), Handler)
     server.snapshot = current(db)
+    server.gear = None
+    threading.Thread(target=gear.run, args=(server,), daemon=True).start()
     threading.Thread(target=server.serve_forever, daemon=True).start()
     while True:
         if server.snapshot:

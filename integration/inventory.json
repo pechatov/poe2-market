@@ -1,0 +1,88 @@
+{
+  "league": "Conquerors of Wraeclast",
+  "yellow": 50,
+  "green": 90,
+  "purple": 135,
+  "weapon_min_useful": 5,
+  "weapon_max_tier": 3,
+  "weapon_affixes": {
+    "attack": ["phys","flat_phys","flat_element","speed","crit","attack_damage","extra","skill_level","accuracy","charge","ailment_power"],
+    "daggers": ["shade","ambush"],
+    "bows": ["arrows","projectile"],
+    "crossbows": ["arrows","projectile","grenade","reload"],
+    "spears": ["projectile","arrows"],
+    "traps": ["traps","projectile"],
+    "traptools": ["traps","projectile"],
+    "quarterstaves": ["rage","infusions"],
+    "talismans": ["rage","fissure","shape"],
+    "one hand maces": ["rage","fissure"],
+    "two hand maces": ["rage","fissure"],
+    "one hand swords": ["rage","parry"],
+    "two hand swords": ["rage","parry"],
+    "claws": ["leech","hit_recovery"],
+    "flails": ["rage","fissure"],
+    "one hand axes": ["rage","fissure"],
+    "two hand axes": ["rage","fissure"]
+  },
+  "sceptre_floors": {
+    "default": [[5,0,10],[4,40,10],[4,0,3],[3,60,3],[3,20,1]],
+    "Rattling Sceptre": [[5,0,10],[4,20,10],[4,0,3],[3,55,10],[3,35,3],[3,0,1]]
+  },
+  "craft_ilvl": 80,
+  "craft_affix": 24,
+  "colors": {"red": "#ff514c", "yellow": "#ffcf43", "green": "#48ee94", "purple": "#c471ff", "gray": "#b3b9c4"},
+  "attack_targets": {
+    "daggers": [450, 560],
+    "claws": [300, 370],
+    "one hand swords": [350, 425],
+    "one hand axes": [360, 420],
+    "one hand maces": [370, 430],
+    "spears": [340, 420],
+    "flails": [345, 410],
+    "two hand swords": [575, 650],
+    "two hand axes": [565, 640],
+    "two hand maces": [600, 675],
+    "quarterstaves": [520, 610],
+    "talismans": [525, 600],
+    "bows": [445, 540],
+    "crossbows": [650, 775],
+    "traps": [410, 490],
+    "traptools": [410, 490]
+  },
+  "caster_groups": {
+    "wands": ["spell_level", "spell_damage", "cast", "spell_crit", "extra", "caster_utility", "spell_utility"],
+    "staves": ["spell_level", "spell_damage", "cast", "spell_crit", "extra", "caster_utility", "spell_utility"],
+    "sceptres": ["minion_level", "spirit", "ally_damage", "ally_speed", "ally_crit", "minions", "ally_misc", "puppet", "aura"]
+  },
+  "preferred_bases": [
+    "Gold Amulet", "Solar Amulet", "Vile Robe", "Sekhema Sandals", "Warmonger Bow",
+    "Tasalian Focus", "Ancestral Tiara", "Gold Ring", "Chronal Sceptre",
+    "Stoic Sceptre", "Chiming Staff", "Tawhoan Tower Shield", "Dueling Wand"
+  ],
+  "slot_combos": [
+    ["rings", "rarity", "life|mana|all_res|flat|chaos", 12],
+    ["rings", "flat", "flat|all_res|speed|cast", 12],
+    ["gloves", "skill_level|flat", "life|es|speed|flat", 14],
+    ["belts", "life|mana|def_flat", "res|chaos|all_res|flask", 16],
+    ["belts", "flask", "res|chaos|all_res", 10],
+    ["sceptres", "ally_speed|ally_damage", "ally_damage|ally_crit|ally_misc|spirit", 18],
+    ["one hand maces|two hand maces|one hand swords|two hand swords|spears", "skill_level", "speed|attack_damage|extra|phys", 14],
+    ["crossbows", "grenade|reload", "skill_level|flat_element|phys", 13],
+    ["bows|quivers", "arrows", "phys|flat_phys|speed|skill_level", 12],
+    ["traps|traptools|quarterstaves|talismans", "attack_damage", "flat_element", 12]
+  ],
+  "combos": [
+    ["minion_level", "spirit", 22],
+    ["minion_level", "ally_damage|ally_speed|minions", 12],
+    ["spell_level", "spell_damage|cast|extra", 18],
+    ["spell_damage", "cast|spell_crit", 10],
+    ["phys", "flat_phys", 20],
+    ["phys|flat_phys|flat_element", "speed|crit", 13],
+    ["flat_element|flat", "projectile|arrows", 14],
+    ["movement", "life|es|es_pct|def_pct", 12],
+    ["es", "es_pct", 15],
+    ["def_flat", "def_pct", 10],
+    ["skill_level", "spirit|all_attr|all_res", 15],
+    ["life|es", "chaos|all_res", 9]
+  ]
+}

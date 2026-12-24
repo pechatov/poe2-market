@@ -10,3 +10,4 @@ __pycache__/
 data/
 trade/target/
 prices.url
+inventory-training*.jsonl
