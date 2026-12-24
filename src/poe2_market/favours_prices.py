@@ -12,7 +12,7 @@ import urllib.error
 import urllib.request
 from pathlib import Path
 
-from .poe2_prices import GROUPS, TABLE, positive, validate
+from .poe2_prices import EXCHANGE, GROUPS, TABLE, positive, validate
 
 log = logging.getLogger(__name__)
 PATH = (
@@ -82,7 +82,9 @@ def current_stamp(path):
     return 0
 
 
-def sync(path=PATH, url=URL):
+def sync(path=None, url=None):
+    path = PATH if path is None else path
+    url = URL if url is None else url
     old = current_stamp(path)
     headers = {"Accept-Encoding": "gzip"}
     if old:
@@ -182,8 +184,23 @@ class PriceBook:
         return self.prices.get(key(base, name))
 
 
-def export_stash(path=PATH):
+def _write_json(dest, payload, prefix):
+    data = json.dumps(payload)
+    with tempfile.NamedTemporaryFile(
+        mode="w", dir=dest.parent, prefix=prefix, delete=False
+    ) as tmp:
+        name = Path(tmp.name)
+        try:
+            tmp.write(data)
+            tmp.close()
+            name.replace(dest)
+        finally:
+            name.unlink(missing_ok=True)
+
+
+def export_stash(path=None):
     """Write the three Stash Ninja currencies in chaos, exalted, divine order."""
+    path = PATH if path is None else path
     dest = path.with_name("stash-runes.json")
     if dest.exists() and dest.stat().st_mtime_ns >= path.stat().st_mtime_ns:
         return
@@ -199,17 +216,43 @@ def export_stash(path=PATH):
                 "AND category IN ('Runes', 'SoulCores', 'Idols', 'Abyss')"
             )
         }
-    data = json.dumps({"league": league, "stamp": stamp, "prices": prices})
-    with tempfile.NamedTemporaryFile(
-        mode="w", dir=dest.parent, prefix=".stash-", delete=False
-    ) as tmp:
-        name = Path(tmp.name)
-        try:
-            tmp.write(data)
-            tmp.close()
-            name.replace(dest)
-        finally:
-            name.unlink(missing_ok=True)
+    _write_json(dest, {"league": league, "stamp": stamp, "prices": prices}, ".stash-")
+
+
+def export_runeshape(path=None):
+    """Write exchange item prices in Exalted Orbs keyed by lowercased item name."""
+    path = PATH if path is None else path
+    dest = path.with_name("runeshape-prices.json")
+    if dest.exists() and dest.stat().st_mtime_ns >= path.stat().st_mtime_ns:
+        return
+    placeholders = ",".join("?" * len(EXCHANGE))
+    with read_only(path) as db:
+        league, stamp = db.execute(
+            "SELECT league, stamp FROM metadata"
+        ).fetchone()
+        prices = {}
+        ambiguous = set()
+        for base, ex in db.execute(
+            f"SELECT base, unit_ex FROM prices WHERE unit_ex > 0 AND name = '' "
+            f"AND variant = '' AND category IN ({placeholders})",
+            EXCHANGE,
+        ):
+            item = base.strip().casefold()
+            if not item or not positive(ex):
+                continue
+            if item in prices:
+                if prices[item] != ex:
+                    ambiguous.add(item)
+            else:
+                prices[item] = ex
+    for item in ambiguous:
+        prices.pop(item, None)
+    formatted = {item: f"{ex:.9f}" for item, ex in prices.items()}
+    _write_json(
+        dest,
+        {"league": league, "stamp": stamp, "prices": formatted},
+        ".runeshape-",
+    )
 
 
 def sync_and_export():
@@ -218,6 +261,7 @@ def sync_and_export():
     finally:
         if PATH.is_file():
             export_stash()
+            export_runeshape()
 
 
 if __name__ == "__main__":

@@ -42,5 +42,3 @@ docker run --rm --network none -e POE_LEAGUE=test poe2-market-test python -c 'im
 ```
 
 Для выпуска обновите версию в `pyproject.toml` и `src/poe2_market/__init__.py`, проверьте установку пакета в чистом окружении и поставьте тег. Подключайте новую версию отдельным изменением `linux/market-revision` в форке. Серверу достаточно существующего формата снимков v1. При изменении формата сначала добавьте поддержку в клиент.
-
-До разделения проект назывался `poe-overlay-2.0`. [Последняя совместная сборка](https://github.com/pechatov/poe2-market/tree/archive/pre-market-split) и [экспериментальный Rust-оверлей](https://github.com/pechatov/poe2-market/tree/archive/rust-mvp) доступны отдельно.
