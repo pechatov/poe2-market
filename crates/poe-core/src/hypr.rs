@@ -2,6 +2,7 @@ use crate::config::Corner;
 use anyhow::{Context, Result};
 use serde::{Deserialize, Serialize};
 use std::process::Stdio;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 use tokio::io::AsyncReadExt;
 use tokio::process::Command;
@@ -28,6 +29,14 @@ pub struct ActiveWindow {
     pub xwayland: bool,
 }
 
+fn deserialize_null_default<'de, D, T>(deserializer: D) -> std::result::Result<T, D::Error>
+where
+    T: Default + Deserialize<'de>,
+    D: serde::Deserializer<'de>,
+{
+    Ok(Option::<T>::deserialize(deserializer)?.unwrap_or_default())
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Monitor {
     pub id: i64,
@@ -45,13 +54,25 @@ pub struct Monitor {
     pub dpms_status: bool,
     #[serde(default)]
     pub vrr: bool,
-    #[serde(rename = "solitaryBlockedBy", default)]
+    #[serde(
+        rename = "solitaryBlockedBy",
+        default,
+        deserialize_with = "deserialize_null_default"
+    )]
     pub solitary_blocked_by: Vec<String>,
     #[serde(rename = "activelyTearing", default)]
     pub actively_tearing: bool,
-    #[serde(rename = "directScanoutTo", default)]
+    #[serde(
+        rename = "directScanoutTo",
+        default,
+        deserialize_with = "deserialize_null_default"
+    )]
     pub direct_scanout_to: String,
-    #[serde(rename = "directScanoutBlockedBy", default)]
+    #[serde(
+        rename = "directScanoutBlockedBy",
+        default,
+        deserialize_with = "deserialize_null_default"
+    )]
     pub direct_scanout_blocked_by: Vec<String>,
 }
 
@@ -278,6 +299,20 @@ impl std::fmt::Display for SendShortcutError {
 
 impl std::error::Error for SendShortcutError {}
 
+/// Cached detection of Hyprland 0.56+ Lua config provider (`configProvider: lua`), where
+/// `hyprctl dispatch` expects `hl.dsp.send_shortcut({...})` instead of legacy hyprlang syntax.
+static USE_LUA_DISPATCH: AtomicBool = AtomicBool::new(false);
+
+fn is_lua_dispatch_syntax_error(stdout: &[u8]) -> bool {
+    let lower = String::from_utf8_lossy(stdout).to_ascii_lowercase();
+    lower.contains("dispatch in lua") || lower.contains("return hl.dispatch(")
+}
+
+fn lua_send_copy_expr(addr: &str) -> String {
+    // Physical XKB keycode 54 (`KEY_C = 46`, +8 XKB offset) works on both US and RU layouts.
+    format!(r#"hl.dsp.send_shortcut({{mods = "CTRL", key = "code:54", window = "address:{addr}"}})"#)
+}
+
 /// Classify `hyprctl dispatch sendshortcut` stdout:
 /// - Explicit `"ok"` confirms delivery.
 /// - Recognized Hyprland dispatcher errors prove no keystroke was sent (`Rejected`).
@@ -301,7 +336,8 @@ fn parse_dispatch_reply(stdout: &[u8]) -> std::result::Result<(), SendShortcutEr
         || lower.contains("invalid arg")
         || lower.contains("not enough args")
         || lower.contains("unknown request")
-        || lower.contains("couldn't find");
+        || lower.contains("couldn't find")
+        || is_lua_dispatch_syntax_error(stdout);
     if explicit_rejection {
         Err(SendShortcutError::Rejected(text))
     } else {
@@ -311,12 +347,12 @@ fn parse_dispatch_reply(stdout: &[u8]) -> std::result::Result<(), SendShortcutEr
     }
 }
 
-/// Send `Ctrl+C` directly to a specific verified window address (`address:0x...`) so
-/// focus changes cannot accidentally dispatch to a different window of the same class.
+/// Send `Ctrl+C` (via layout-independent physical keycode `code:54`) directly to a specific
+/// verified window address (`address:0x...`) so focus changes cannot accidentally dispatch to a
+/// different window of the same class, and Russian/non-Latin keyboard layouts still copy items.
 ///
-/// Verifies that Hyprland explicitly confirmed `"ok"` (since `hyprctl dispatch` can exit 0 while
-/// printing a dispatcher error such as `"Window not found"`), distinguishing explicit rejection
-/// (`Rejected`) from transport/timeout/empty/unrecognized outcomes (`Uncertain`).
+/// Supports both legacy Hyprlang (`hyprctl dispatch sendshortcut ...`) and Hyprland 0.56+ Lua
+/// (`configProvider: lua`, `hyprctl dispatch 'hl.dsp.send_shortcut({...})'`).
 pub async fn send_copy_shortcut_to_address(
     window_address: &str,
 ) -> std::result::Result<(), SendShortcutError> {
@@ -329,11 +365,98 @@ pub async fn send_copy_shortcut_to_address(
             "invalid Hyprland window address: {window_address:?}"
         )));
     }
-    let arg = format!("CTRL, C, address:{addr}");
+    if USE_LUA_DISPATCH.load(Ordering::Relaxed) {
+        let expr = lua_send_copy_expr(addr);
+        let stdout = run_hyprctl(&["dispatch", &expr])
+            .await
+            .map_err(SendShortcutError::Uncertain)?;
+        return parse_dispatch_reply(&stdout);
+    }
+
+    let arg = format!("CTRL, code:54, address:{addr}");
     let stdout = run_hyprctl(&["dispatch", "sendshortcut", &arg])
         .await
         .map_err(SendShortcutError::Uncertain)?;
+    if is_lua_dispatch_syntax_error(&stdout) {
+        USE_LUA_DISPATCH.store(true, Ordering::Relaxed);
+        let expr = lua_send_copy_expr(addr);
+        let lua_stdout = run_hyprctl(&["dispatch", &expr])
+            .await
+            .map_err(SendShortcutError::Uncertain)?;
+        return parse_dispatch_reply(&lua_stdout);
+    }
     parse_dispatch_reply(&stdout)
+}
+
+/// Send `Ctrl+C` to a verified game window, choosing the mechanism that works reliably for the
+/// window type:
+/// - For XWayland games (e.g. Path of Exile 2 via Proton/Wine), Hyprland's `sendshortcut` emits a
+///   0ms key pulse while physical hotkey modifiers (`Alt`/`Shift` from `Ctrl+Alt+D`) are still
+///   held, which frame-polled Wine/DirectInput loops frequently drop. When `xdotool` is installed,
+///   `xdotool key --clearmodifiers --delay 25 Control_L+c` talks directly to XWayland, clears held
+///   modifiers, holds `Ctrl+C` across game frames, and resolves `c` to physical keycode 54 across
+///   both US and Russian keyboard layouts.
+/// - For native Wayland windows (or if `xdotool` is unavailable), falls back to Hyprland's
+///   `send_copy_shortcut_to_address`.
+pub async fn send_copy_shortcut_to_window(
+    window_address: &str,
+    is_xwayland: bool,
+) -> std::result::Result<(), SendShortcutError> {
+    if is_xwayland {
+        match send_copy_via_xdotool().await {
+            Ok(()) => return Ok(()),
+            Err(XdotoolAttempt::NotInstalled) => {
+                // Fall through to Hyprland native sendshortcut.
+            }
+            Err(XdotoolAttempt::Failed(err)) => return Err(err),
+        }
+    }
+    send_copy_shortcut_to_address(window_address).await
+}
+
+enum XdotoolAttempt {
+    NotInstalled,
+    Failed(SendShortcutError),
+}
+
+async fn send_copy_via_xdotool() -> std::result::Result<(), XdotoolAttempt> {
+    let mut cmd = Command::new("xdotool");
+    cmd.args(["key", "--clearmodifiers", "--delay", "25", "Control_L+c"])
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .kill_on_drop(true);
+    let child = match cmd.spawn() {
+        Ok(c) => c,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+            return Err(XdotoolAttempt::NotInstalled);
+        }
+        Err(e) => {
+            return Err(XdotoolAttempt::Failed(SendShortcutError::Rejected(
+                format!("failed to spawn xdotool: {e}"),
+            )));
+        }
+    };
+    let output = match timeout(HYPRCTL_TIMEOUT, child.wait_with_output()).await {
+        Ok(Ok(out)) => out,
+        Ok(Err(e)) => {
+            return Err(XdotoolAttempt::Failed(SendShortcutError::Uncertain(
+                anyhow::anyhow!("xdotool wait failed: {e}"),
+            )));
+        }
+        Err(_) => {
+            return Err(XdotoolAttempt::Failed(SendShortcutError::Uncertain(
+                anyhow::anyhow!("xdotool timed out"),
+            )));
+        }
+    };
+    if output.status.success() {
+        Ok(())
+    } else {
+        let stderr = String::from_utf8_lossy(&output.stderr).trim().to_string();
+        Err(XdotoolAttempt::Failed(SendShortcutError::Uncertain(
+            anyhow::anyhow!("xdotool exited with {}: {stderr}", output.status),
+        )))
+    }
 }
 
 #[cfg(test)]
@@ -491,6 +614,16 @@ mod tests {
             ),
             "unrecognized stdout must conservatively be Uncertain"
         );
+        assert!(matches!(
+            parse_dispatch_reply(
+                b"error: [string \"return hl.dispatch(sendshortcut CTRL, C)\"]:1: ')' expected\n -> Note: dispatch in lua is a shorthand"
+            ),
+            Err(SendShortcutError::Rejected(_))
+        ));
+        assert!(matches!(
+            parse_dispatch_reply(b"warning: =[C]:-1: send_shortcut: window not found\n"),
+            Err(SendShortcutError::Rejected(_))
+        ));
     }
 
     #[tokio::test]
@@ -499,5 +632,28 @@ mod tests {
             .await
             .unwrap_err();
         assert!(matches!(err, SendShortcutError::Rejected(_)));
+    }
+
+    #[test]
+    fn monitor_deserializes_null_solitary_and_direct_scanout_arrays() {
+        // Hyprland emits `null` for `solitaryBlockedBy` / `directScanoutBlockedBy` when a
+        // fullscreen game achieves solitary or direct scanout.
+        let json = r#"[{
+            "id": 1,
+            "name": "DP-1",
+            "width": 3440,
+            "height": 1440,
+            "x": 0,
+            "y": 0,
+            "scale": 1.25,
+            "solitaryBlockedBy": null,
+            "directScanoutTo": null,
+            "directScanoutBlockedBy": null
+        }]"#;
+        let mons: Vec<Monitor> = serde_json::from_str(json).unwrap();
+        assert_eq!(mons.len(), 1);
+        assert_eq!(mons[0].name, "DP-1");
+        assert!(mons[0].solitary_blocked_by.is_empty());
+        assert!(mons[0].direct_scanout_blocked_by.is_empty());
     }
 }

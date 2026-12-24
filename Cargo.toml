@@ -4,6 +4,7 @@ members = [
     "crates/poe-core",
     "crates/poe-daemon",
     "crates/poe-overlay-ui",
+    "crates/poe-overlay-web",
 ]
 
 [workspace.package]

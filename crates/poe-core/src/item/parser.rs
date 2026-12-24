@@ -461,6 +461,8 @@ fn is_non_mod_info_line(line: &str) -> bool {
         || line.starts_with("Weapon Range:")
         || line.starts_with("Reload Time:")
         || line.starts_with("Requires ")
+        || line.starts_with("Requires:")
+        || line.starts_with("Grants Skill:")
         || line.starts_with("Waystone Drop Chance:")
         || line.starts_with("Monster Pack Size:")
         || line.starts_with("Item Rarity:")
@@ -1044,5 +1046,50 @@ Item Level: 80
         let with_class = "Item Class: Notes\nRarity: Secret\nQuarterly plan";
         assert!(!is_poe_item_text(with_class));
         assert!(parse_item(with_class).is_err());
+    }
+
+    #[test]
+    fn golden_poe2_rare_wand_filters_requires_and_grants_skill() {
+        let raw = "Item Class: Wands
+Rarity: Rare
+Vortex Barb
+Dueling Wand
+--------
+Quality: +10% (augmented)
+Sockets: S
+--------
+Requires: Level 65, 114 Int
+--------
+Item Level: 78
+--------
++1 to Level of all Spell Skills (rune)
+--------
+Grants Skill: Level 17 Spellslinger
+--------
+{ Prefix Modifier \"Electrifying\" (Tier: 2) — Damage, Elemental, Lightning }
+Gain 26(23-27)% of Damage as Extra Lightning Damage
+{ Prefix Modifier \"Freezing\" (Tier: 2) — Damage, Elemental, Cold }
+Gain 27(23-27)% of Damage as Extra Cold Damage
+{ Suffix Modifier \"of the Glacier\" (Tier: 2) — Cold, Gem }
++4 to Level of all Cold Spell Skills
+{ Suffix Modifier \"of Nimbleness\" (Tier: 4) — Caster, Speed }
+22(20-23)% increased Cast Speed";
+
+        let item = parse_item(raw).unwrap();
+        assert_eq!(item.name.as_deref(), Some("Vortex Barb"));
+        assert_eq!(item.base_type, "Dueling Wand");
+        assert!(
+            !item
+                .mods
+                .iter()
+                .any(|m| m.text.starts_with("Requires:") || m.text.starts_with("Grants Skill:")),
+            "Requires: and Grants Skill: must not leak into mods: {:?}",
+            item.mods
+        );
+        assert!(item.mods.iter().any(|m| m.kind == ModKind::Rune));
+        assert!(item
+            .mods
+            .iter()
+            .any(|m| m.text == "+4 to Level of all Cold Spell Skills" && m.tier.as_deref() == Some("T2")));
     }
 }

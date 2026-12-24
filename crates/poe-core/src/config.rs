@@ -154,6 +154,19 @@ pub enum SearchMode {
     Wide,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Trade2Transport {
+    /// Use native WebKitGTK session bridge (`poe-overlay-web`) when available in a graphical
+    /// session, falling back to direct `reqwest` HTTP otherwise.
+    #[default]
+    Auto,
+    /// Always route official `trade2` requests through `poe-overlay-web`.
+    Webkit,
+    /// Always use direct `reqwest` HTTP requests.
+    Direct,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(default)]
 pub struct PricingConfig {
@@ -168,6 +181,8 @@ pub struct PricingConfig {
     pub min_listings_before_widen: usize,
     /// HTTP request timeout (seconds).
     pub http_timeout_secs: u64,
+    /// Transport for official `pathofexile.com/api/trade2` requests (`auto`, `webkit`, `direct`).
+    pub trade2_transport: Trade2Transport,
 }
 
 impl Default for PricingConfig {
@@ -179,6 +194,7 @@ impl Default for PricingConfig {
             max_listings: 10,
             min_listings_before_widen: 3,
             http_timeout_secs: 10,
+            trade2_transport: Trade2Transport::Auto,
         }
     }
 }

@@ -1,8 +1,9 @@
 pub mod ninja;
 pub mod trade2;
+pub mod web_bridge;
 
 use crate::cache::PriceCache;
-use crate::config::{Config, SearchMode};
+use crate::config::{Config, SearchMode, Trade2Transport};
 use crate::item::ParsedItem;
 use crate::ratelimit::{RateLimitStatus, RateLimiter, RequestCancel};
 use anyhow::Result;
@@ -136,6 +137,7 @@ pub struct PricingEngine {
     league_fetch_lock: Mutex<()>,
     rate_limiter: Arc<RateLimiter>,
     cache: Arc<PriceCache>,
+    web_bridge: Option<Arc<web_bridge::WebBridgeClient>>,
     ninja: ninja::CommodityPricer,
     trade2: trade2::Trade2Pricer,
 }
@@ -176,15 +178,34 @@ impl PricingEngine {
             public_http.clone(),
             Duration::from_secs(config.cache.currency_ttl_secs),
         );
+        let web_bridge = match config.pricing.trade2_transport {
+            Trade2Transport::Direct => None,
+            Trade2Transport::Auto => {
+                if web_bridge::has_graphical_session() {
+                    web_bridge::find_web_bridge_binary().map(|bin| {
+                        let data_dir = cache.cache_dir().map(|d| d.join("webkit-data"));
+                        Arc::new(web_bridge::WebBridgeClient::new(bin, data_dir))
+                    })
+                } else {
+                    None
+                }
+            }
+            Trade2Transport::Webkit => web_bridge::find_web_bridge_binary().map(|bin| {
+                let data_dir = cache.cache_dir().map(|d| d.join("webkit-data"));
+                Arc::new(web_bridge::WebBridgeClient::new(bin, data_dir))
+            }),
+        };
+
         // Pin this client's exact `http_timeout` into `Trade2Pricer` instead of mutating the
         // shared `RateLimiter`, so a concurrent config reload never shortens crash-recovery
         // deadlines for requests issued by an older `PricingEngine` generation.
-        let trade2 = trade2::Trade2Pricer::new(
+        let trade2 = trade2::Trade2Pricer::new_with_bridge(
             trade2_http.clone(),
             rate_limiter.clone(),
             stats_store,
             config.cache.stats_ttl_secs,
             http_timeout,
+            web_bridge.clone(),
         );
 
         let league_cache_path = cache.cache_dir().map(|d| d.join("resolved_leagues.json"));
@@ -206,6 +227,7 @@ impl PricingEngine {
             league_fetch_lock: Mutex::new(()),
             rate_limiter,
             cache,
+            web_bridge,
             ninja,
             trade2,
         })
@@ -333,6 +355,7 @@ impl PricingEngine {
         }
         match trade2::discover_active_league(
             &self.trade2_http,
+            self.web_bridge.as_ref(),
             &self.rate_limiter,
             &self.config.realm,
             Duration::from_secs(self.config.pricing.http_timeout_secs),

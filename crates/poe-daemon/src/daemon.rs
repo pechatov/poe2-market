@@ -1150,7 +1150,9 @@ async fn handle_price_check(
                         message: Some("cancelled".into()),
                     };
                 }
-                if let Err(e) = hypr::send_copy_shortcut_to_address(&target_address).await {
+                if let Err(e) =
+                    hypr::send_copy_shortcut_to_window(&target_address, active_win.xwayland).await
+                {
                     // Explicit dispatcher rejection (`Rejected`, e.g. window disappeared or
                     // non-"ok" reply) means no Ctrl+C was dispatched, so do not poison the guard.
                     // Only transport/timeout failures (`Uncertain`) leave a potentially pending Ctrl+C.
@@ -1370,7 +1372,7 @@ async fn handle_price_check(
                 let cmd = UiCommand::ShowError {
                     request_id: req_gen,
                     title: item.display_title(),
-                    message: e.to_string(),
+                    message: format!("{e:#}"),
                     placement,
                     opacity: cfg.overlay.opacity,
                     auto_hide_secs: cfg.overlay.auto_hide_secs,

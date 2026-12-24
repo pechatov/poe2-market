@@ -45,6 +45,8 @@ enum Commands {
         #[command(subcommand)]
         action: ConfigAction,
     },
+    /// Open a browser window to sign in / verify pathofexile.com/trade2 session cookies
+    Auth,
     /// Print Hyprland monitor, cursor, and placement diagnostics for the spike
     Spike,
 }
@@ -168,6 +170,24 @@ async fn run_cli_command(command: Commands) -> Result<()> {
                 Ok(())
             }
         },
+        Commands::Auth => {
+            let bin = poe_core::pricing::web_bridge::find_web_bridge_binary().ok_or_else(|| {
+                anyhow::anyhow!(
+                    "poe-overlay-web binary not found next to poe-overlay or in PATH"
+                )
+            })?;
+            let status = tokio::process::Command::new(&bin)
+                .arg("--auth")
+                .status()
+                .await?;
+            if !status.success() {
+                anyhow::bail!("poe-overlay-web --auth exited with status {status}");
+            }
+            // Reload running daemon so any existing background bridge picks up fresh cookies.
+            let _ = client::send_request(&ClientRequest::ReloadConfig).await;
+            println!("Trade2 session saved.");
+            Ok(())
+        }
         Commands::Spike => run_spike_diagnostics().await,
     }
 }

@@ -1,0 +1,17 @@
+[package]
+name = "poe-overlay-web"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[[bin]]
+name = "poe-overlay-web"
+path = "src/main.rs"
+
+[dependencies]
+anyhow.workspace = true
+clap.workspace = true
+libc = "0.2"
+poe-core = { path = "../poe-core" }
+serde.workspace = true
+serde_json.workspace = true

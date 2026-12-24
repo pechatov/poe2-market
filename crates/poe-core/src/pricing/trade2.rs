@@ -1,6 +1,7 @@
 use crate::config::{Config, SearchMode};
 use crate::item::{ItemKind, ItemRarity, ModKind, ModLine, ParsedItem};
 use crate::pricing::ninja::url_encode;
+use crate::pricing::web_bridge::WebBridgeClient;
 use crate::pricing::{Listing, PriceResult, PriceSource, PricingError, summarize_prices};
 use crate::ratelimit::{RateLimitPermit, RateLimiter, RequestCancel};
 use anyhow::{Context, Result};
@@ -60,6 +61,7 @@ struct BuiltQuery {
 
 pub struct Trade2Pricer {
     http: Client,
+    web_bridge: Option<Arc<WebBridgeClient>>,
     rate_limiter: Arc<RateLimiter>,
     stats_store: Arc<Trade2StatsStore>,
     stats_ttl_secs: u64,
@@ -76,8 +78,20 @@ impl Trade2Pricer {
         stats_ttl_secs: u64,
         http_timeout: Duration,
     ) -> Self {
+        Self::new_with_bridge(http, rate_limiter, stats_store, stats_ttl_secs, http_timeout, None)
+    }
+
+    pub fn new_with_bridge(
+        http: Client,
+        rate_limiter: Arc<RateLimiter>,
+        stats_store: Arc<Trade2StatsStore>,
+        stats_ttl_secs: u64,
+        http_timeout: Duration,
+        web_bridge: Option<Arc<WebBridgeClient>>,
+    ) -> Self {
         Self {
             http,
+            web_bridge,
             rate_limiter,
             stats_store,
             stats_ttl_secs,
@@ -96,11 +110,20 @@ impl Trade2Pricer {
     ) -> Self {
         Self {
             http,
+            web_bridge: None,
             rate_limiter,
             stats_store,
             stats_ttl_secs,
             http_timeout: Duration::from_secs(10),
             base_url,
+        }
+    }
+
+    fn active_bridge(&self) -> Option<&Arc<WebBridgeClient>> {
+        if self.base_url == TRADE2_BASE {
+            self.web_bridge.as_ref()
+        } else {
+            None
         }
     }
 
@@ -396,6 +419,10 @@ impl Trade2Pricer {
         payload: &Value,
         cancel: &RequestCancel,
     ) -> Result<TradeSearchResponse> {
+        let path_suffix = format!("/search/{}/{}", url_encode(realm), url_encode(league));
+        if let Some(bridge) = self.active_bridge() {
+            ensure_bridge_cancellable(bridge, cancel).await?;
+        }
         let Some(permit) = self
             .rate_limiter
             .acquire_dispatch_with_timeout("trade2_search", self.http_timeout, cancel)
@@ -404,29 +431,35 @@ impl Trade2Pricer {
             return Err(PricingError::Cancelled.into());
         };
 
-        let url = format!(
-            "{}/search/{}/{}",
-            self.base_url,
-            url_encode(realm),
-            url_encode(league)
-        );
-        debug!(%url, "POST trade2 search");
-        let resp = self.http.post(&url).json(payload).send().await?;
-        let status = resp.status();
-        permit.finish_with_headers(resp.headers(), status.as_u16());
-
-        if !status.is_success() {
+        let (status, body) = if let Some(bridge) = self.active_bridge() {
+            let api_path = format!("/api/trade2{path_suffix}");
+            let body_json = serde_json::to_string(payload)?;
+            debug!(%api_path, "POST trade2 search via WebKitGTK bridge");
+            send_via_bridge_detached(
+                permit,
+                bridge.clone(),
+                "POST",
+                api_path,
+                Some(body_json),
+                self.http_timeout,
+                cancel,
+            )
+            .await?
+        } else {
+            let url = format!("{}{path_suffix}", self.base_url);
+            debug!(%url, "POST trade2 search");
+            let resp = self.http.post(&url).json(payload).send().await?;
+            let status = resp.status().as_u16();
+            permit.finish_with_headers(resp.headers(), status);
             let body = resp.text().await.unwrap_or_default();
-            anyhow::bail!(
-                "trade2 search HTTP {}: {}",
-                status.as_u16(),
-                truncate(&body, 180)
-            );
+            (status, body)
+        };
+
+        if !(200..300).contains(&status) {
+            anyhow::bail!("{}", format_trade2_http_error("search", status, &body));
         }
 
-        let parsed: TradeSearchResponse = resp
-            .json()
-            .await
+        let parsed: TradeSearchResponse = serde_json::from_str(&body)
             .context("failed to decode trade2 search JSON")?;
         validate_search_response(parsed)
     }
@@ -439,6 +472,15 @@ impl Trade2Pricer {
         is_stackable: bool,
         cancel: &RequestCancel,
     ) -> Result<Vec<Listing>> {
+        let joined = ids.join(",");
+        let path_suffix = format!(
+            "/fetch/{joined}?query={}&realm={}",
+            url_encode(query_id),
+            url_encode(realm)
+        );
+        if let Some(bridge) = self.active_bridge() {
+            ensure_bridge_cancellable(bridge, cancel).await?;
+        }
         let Some(permit) = self
             .rate_limiter
             .acquire_dispatch_with_timeout("trade2_fetch", self.http_timeout, cancel)
@@ -447,30 +489,34 @@ impl Trade2Pricer {
             return Err(PricingError::Cancelled.into());
         };
 
-        let joined = ids.join(",");
-        let url = format!(
-            "{}/fetch/{joined}?query={}&realm={}",
-            self.base_url,
-            url_encode(query_id),
-            url_encode(realm)
-        );
-        debug!(count = ids.len(), "GET trade2 fetch");
-        let resp = self.http.get(&url).send().await?;
-        let status = resp.status();
-        permit.finish_with_headers(resp.headers(), status.as_u16());
-
-        if !status.is_success() {
+        let (status, body) = if let Some(bridge) = self.active_bridge() {
+            let api_path = format!("/api/trade2{path_suffix}");
+            debug!(count = ids.len(), "GET trade2 fetch via WebKitGTK bridge");
+            send_via_bridge_detached(
+                permit,
+                bridge.clone(),
+                "GET",
+                api_path,
+                None,
+                self.http_timeout,
+                cancel,
+            )
+            .await?
+        } else {
+            let url = format!("{}{path_suffix}", self.base_url);
+            debug!(count = ids.len(), "GET trade2 fetch");
+            let resp = self.http.get(&url).send().await?;
+            let status = resp.status().as_u16();
+            permit.finish_with_headers(resp.headers(), status);
             let body = resp.text().await.unwrap_or_default();
-            anyhow::bail!(
-                "trade2 fetch HTTP {}: {}",
-                status.as_u16(),
-                truncate(&body, 180)
-            );
+            (status, body)
+        };
+
+        if !(200..300).contains(&status) {
+            anyhow::bail!("{}", format_trade2_http_error("fetch", status, &body));
         }
 
-        let parsed: TradeFetchResponse = resp
-            .json()
-            .await
+        let parsed: TradeFetchResponse = serde_json::from_str(&body)
             .context("failed to decode trade2 fetch JSON")?;
 
         Ok(extract_listings_from_fetch(parsed, is_stackable))
@@ -564,6 +610,9 @@ impl Trade2Pricer {
         &self,
         cancel: &RequestCancel,
     ) -> Result<HashMap<String, String>> {
+        if let Some(bridge) = self.active_bridge() {
+            ensure_bridge_cancellable(bridge, cancel).await?;
+        }
         let Some(permit) = self
             .rate_limiter
             .acquire_dispatch_with_timeout("trade2_data", self.http_timeout, cancel)
@@ -573,15 +622,31 @@ impl Trade2Pricer {
         };
 
         info!("fetching trade2 stat definitions");
-        let url = format!("{}/data/stats", self.base_url);
-        let resp = self.http.get(&url).send().await?;
-        let status = resp.status();
-        permit.finish_with_headers(resp.headers(), status.as_u16());
+        let (status, body_text) = if let Some(bridge) = self.active_bridge() {
+            send_via_bridge_detached(
+                permit,
+                bridge.clone(),
+                "GET",
+                "/api/trade2/data/stats".to_string(),
+                None,
+                self.http_timeout,
+                cancel,
+            )
+            .await?
+        } else {
+            let url = format!("{}/data/stats", self.base_url);
+            let resp = self.http.get(&url).send().await?;
+            let status = resp.status().as_u16();
+            permit.finish_with_headers(resp.headers(), status);
+            let text = resp.text().await.unwrap_or_default();
+            (status, text)
+        };
 
-        if !status.is_success() {
-            anyhow::bail!("trade2 data/stats HTTP {}", status.as_u16());
+        if !(200..300).contains(&status) {
+            anyhow::bail!("{}", format_trade2_http_error("data/stats", status, &body_text));
         }
-        let body: TradeStatsResponse = resp.json().await?;
+        let body: TradeStatsResponse = serde_json::from_str(&body_text)
+            .context("failed to decode trade2 data/stats JSON")?;
         let entries = parse_stats_response(body)?;
         // Stamp TTL AFTER rate-limit wait, HTTP download, and parsing finish so a long backoff
         // wait cannot make a freshly fetched stat index immediately expired.
@@ -615,11 +680,15 @@ impl Trade2Pricer {
 
 pub async fn discover_active_league(
     http: &Client,
+    web_bridge: Option<&Arc<WebBridgeClient>>,
     rate_limiter: &RateLimiter,
     realm: &str,
     http_timeout: Duration,
     cancel: &RequestCancel,
 ) -> Result<String> {
+    if let Some(bridge) = web_bridge {
+        ensure_bridge_cancellable(bridge, cancel).await?;
+    }
     let Some(permit) = rate_limiter
         .acquire_dispatch_with_timeout("trade2_data", http_timeout, cancel)
         .await?
@@ -627,14 +696,86 @@ pub async fn discover_active_league(
         return Err(PricingError::Cancelled.into());
     };
 
-    let url = format!("{TRADE2_BASE}/data/leagues");
-    let (status, body) = send_detached(permit, http.get(&url), cancel).await?;
+    let (status_code, body) = if let Some(bridge) = web_bridge {
+        let (st, txt) = send_via_bridge_detached(
+            permit,
+            bridge.clone(),
+            "GET",
+            "/api/trade2/data/leagues".to_string(),
+            None,
+            http_timeout,
+            cancel,
+        )
+        .await?;
+        (st, txt.into_bytes())
+    } else {
+        let url = format!("{TRADE2_BASE}/data/leagues");
+        let (st, bytes) = send_detached(permit, http.get(&url), cancel).await?;
+        (st.as_u16(), bytes)
+    };
 
-    if !status.is_success() {
-        anyhow::bail!("trade2 data/leagues HTTP {}", status.as_u16());
+    if !(200..300).contains(&status_code) {
+        let text = String::from_utf8_lossy(&body);
+        anyhow::bail!("{}", format_trade2_http_error("data/leagues", status_code, &text));
     }
     let parsed: TradeLeaguesResponse = serde_json::from_slice(&body)?;
     select_trade2_league(&parsed.result, realm)
+}
+
+async fn ensure_bridge_cancellable(
+    bridge: &WebBridgeClient,
+    cancel: &RequestCancel,
+) -> Result<()> {
+    tokio::select! {
+        biased;
+        _ = cancel.cancelled() => Err(PricingError::Cancelled.into()),
+        res = bridge.ensure_started() => res,
+    }
+}
+
+async fn send_via_bridge_detached(
+    permit: RateLimitPermit,
+    bridge: Arc<WebBridgeClient>,
+    method: &'static str,
+    path: String,
+    body: Option<String>,
+    http_timeout: Duration,
+    cancel: &RequestCancel,
+) -> Result<(u16, String)> {
+    let task = tokio::spawn(async move {
+        let resp = bridge
+            .request(method, &path, body.as_deref(), http_timeout)
+            .await?;
+        permit.finish_with_headers(&resp.headers, resp.status);
+        Ok::<_, anyhow::Error>((resp.status, resp.body))
+    });
+    tokio::select! {
+        biased;
+        _ = cancel.cancelled() => Err(PricingError::Cancelled.into()),
+        res = task => res.context("trade2 bridge task failed")?,
+    }
+}
+
+fn format_trade2_http_error(op: &str, status: u16, body: &str) -> String {
+    if status == 403 {
+        let lower = body.to_ascii_lowercase();
+        if lower.contains("cloudflare")
+            || lower.contains("just a moment")
+            || lower.contains("attention required")
+            || lower.contains("<!doctype html")
+            || lower.contains("<html")
+        {
+            return format!(
+                "trade2 {op} HTTP 403 (Cloudflare verification required — run: poe-overlay auth)"
+            );
+        }
+    }
+    let snippet = truncate(body.trim(), 160);
+    if snippet.is_empty() {
+        format!("trade2 {op} HTTP {status}")
+    } else {
+        format!("trade2 {op} HTTP {status}: {snippet}")
+    }
 }
 
 /// Run an already-dispatched request in a detached task. Cancellation only stops waiting for the

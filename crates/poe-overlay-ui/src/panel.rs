@@ -354,12 +354,19 @@ impl PricePanel {
 
         self.append_sep();
 
-        let err_lbl = Label::new(Some(message));
+        let max_chars = (error_max_lines(budget.max_height) * budget.max_width_chars).max(80) as usize;
+        let display_msg: String = if message.chars().count() > max_chars {
+            let mut s: String = message.chars().take(max_chars.saturating_sub(1)).collect();
+            s.push('…');
+            s
+        } else {
+            message.to_string()
+        };
+        let err_lbl = Label::new(Some(&display_msg));
         configure_wrapping_label(&err_lbl, budget.max_width_chars);
-        err_lbl.set_ellipsize(pango::EllipsizeMode::End);
-        err_lbl.set_lines(error_max_lines(budget.max_height));
         err_lbl.add_css_class("poe-error-text");
         self.card.append(&err_lbl);
+        self.fit_card_to_budget(budget);
 
         self.present_at(
             request_id,
@@ -437,6 +444,7 @@ impl PricePanel {
             |w| self.scroller.set_min_content_width(w),
             |w| self.scroller.set_max_content_width(w),
         );
+        self.scroller.set_min_content_height(0);
         self.scroller.set_max_content_height(budget.max_height);
         self.window.set_default_size(budget.card_width, -1);
         if budget.compact {
@@ -583,10 +591,12 @@ impl PricePanel {
         loop {
             let (_, nat_h, _, _) = self.card.measure(Orientation::Vertical, budget.card_width);
             if nat_h <= budget.max_height {
+                self.scroller.set_min_content_height(nat_h);
                 return;
             }
             let Some(row) = self.optional_rows.borrow_mut().pop() else {
                 debug!(nat_h, max_h = budget.max_height, "card exceeds monitor even without optional rows");
+                self.scroller.set_min_content_height(budget.max_height);
                 return;
             };
             self.card.remove(&row);
