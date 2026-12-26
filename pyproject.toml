@@ -9,6 +9,9 @@ requires-python = ">=3.12"
 description = "Offline PoE 2 gear evaluation, price snapshots and Favours history"
 dependencies = ["requests>=2.31"]
 
+[project.optional-dependencies]
+ml = ["numpy==2.5.5", "catboost==1.2.10"]
+
 [project.scripts]
 poe2-inventory = "poe2_market.inventory:main"
 poe2-sync-prices = "poe2_market.favours_prices:sync_and_export"
