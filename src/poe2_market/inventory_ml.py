@@ -204,7 +204,7 @@ class Router:
 
     def evaluate(self, text, profile):
         item = inv.evaluate(text, profile)
-        if self.mode == "legacy":
+        if self.mode == "legacy" or item["rarity"] not in ("Rare", "Magic"):
             return item
         ml = dict(mode=self.mode, model="poe2fun-d-1.0.0", legacy_color=item["color"])
         item["ml"] = ml

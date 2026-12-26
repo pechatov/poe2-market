@@ -80,6 +80,10 @@ def parse(text):
                 name=header[2], base=header[-1], ilvl=int(level[1]) if level else 0,
                 corrupted=bool(re.search(r"(?im)^(?:Corrupted|Mirrored|Sanctified)\s*$", text)),
                 unidentified=bool(re.search(r"(?im)^Unidentified\s*$", text)), mods=[])
+    if item["base"] in ("Uncut Skill Gem", "Uncut Spirit Gem", "Uncut Support Gem", "Thaumaturgic Flux"):
+        level = re.search(r"(?m)^(?:Level|Tier): (\d+)\b", text)
+        if level:
+            item["exchange_level"] = int(level[1])
     stack = re.search(r"(?m)^Stack Size: ([\d,]+)\s*/", text)
     item["quantity"] = int(stack[1].replace(",", "")) if stack else 1
     for match in re.finditer(r"(?m)^\{ *([^}\n]+)\}\s*\n((?:(?!\{|--------)[^\n]+(?:\n|$))+)", text):
@@ -271,6 +275,14 @@ def evaluate(text, profile=None, *, use_market=True):
         profile = rules()
     config, entries, version = profile
     item = parse(text)
+    for mod in item["mods"]:
+        mod.update(id="unknown", label="Не оценено", points=0)
+    if item["rarity"] not in ("Rare", "Magic"):
+        estimate = (market.economy(item, config["league"]) if use_market else None) or {}
+        color = market.COLORS[market.band(estimate["div"])] if estimate else "gray"
+        return dict(**item, color=color, estimate=estimate, score=0, bonuses=[], adjustments=[],
+                    divine_range=list(market.BANDS[color]) if estimate else None, craft_candidate=False,
+                    version=version, league=config["league"], unknown=len(item["mods"]))
     resolve_base(item)
     base = base_catalog().get(item["base"], {})
     mods, kind = item["mods"], item["kind"]
@@ -279,10 +291,8 @@ def evaluate(text, profile=None, *, use_market=True):
         groups.add("attack")
     if kind in SHIELDS:
         groups.add("shields")
-    supported = (kind in EQUIPMENT and item["rarity"] in ("Rare", "Magic") and
-                 not item["unidentified"] and 0 < len(mods) <= 6)
+    supported = kind in EQUIPMENT and not item["unidentified"] and 0 < len(mods) <= 6
     for mod in mods:
-        mod.update(id="unknown", label="Не оценено", points=0)
         tier = mod["tier"]
         if not supported or not tier:
             continue
@@ -332,9 +342,8 @@ def evaluate(text, profile=None, *, use_market=True):
     if supported and unknown < len(mods):
         color, estimate = appraisal(item, text, config, score, unknown, base, use_market)
     else:
-        estimate = (market.economy(item, config["league"]) if use_market else None) or {}
-        color = market.COLORS[market.band(estimate["div"])] if estimate else "gray"
-        if (not estimate and supported and item["rarity"] == "Rare" and use_market
+        color, estimate = "gray", {}
+        if (supported and item["rarity"] == "Rare" and use_market
                 and kind not in ATTACK | {"wands", "staves"}):
             # A novel modifier may already have close matches on the exact base.
             estimate = market.comparable(item, config["league"], {}, [0, 0, *defences(text)])
