@@ -50,7 +50,7 @@ def main():
             item = x["item"]
             cat = x["category"]
             text = clipboard(x)
-            row, unknown, _ = adapt(text, inv.parse(text), engine.catalog)
+            row, unknown, skipped_implicit, _ = adapt(text, inv.parse(text), engine.catalog)
             # The export lacks attack speed and damage ranges. Isolate affix translation.
             for key in ("dps", "pdps", "edps"):
                 row[key] = item["values"][key]
@@ -64,7 +64,7 @@ def main():
             b = engine.model.classify(row)
             group = "merged" if item["merged"] else "unresolved" if item["unresolved"] else "resolved"
             writer.writerow([item["id"], cat, group, len(changes), a["score"], b["score"],
-                             int(a["ge1"] != b["ge1"]), len(unknown)])
+                             int(a["ge1"] != b["ge1"]), len(unknown) + len(skipped_implicit)])
     print(diff.most_common(15))
 
 
