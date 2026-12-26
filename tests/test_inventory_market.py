@@ -5,10 +5,12 @@ import sqlite3
 import tempfile
 import time
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 from poe2_market import inventory as inv
 from poe2_market import inventory_market as market
+from poe2_market.inventory_ml import Router
+from poe2_market.poe2_prices import TABLE
 from test_inventory import gear
 
 os.environ.setdefault("POE_LEAGUE", "L")
@@ -94,18 +96,72 @@ class MarketTests(unittest.TestCase):
         self.assertGreater(len(inv.base_catalog()), 1800)
         self.assertEqual(inv.base_catalog()["Vile Robe"]["defence"], ["energy_shield"])
 
-    def test_named_items_and_stack(self):
+    def prices(self, *rows):
         with sqlite3.connect(market.PATH) as db:
-            db.execute("CREATE TABLE metadata(league, stamp, rates)")
-            db.execute("INSERT INTO metadata VALUES (?,?,?)", (self.league, self.stamp, json.dumps({"divine": 300})))
-            db.execute("CREATE TABLE prices(base,name,variant,category,corrupted,unit_ex)")
-            db.execute("INSERT INTO prices VALUES ('Heavy Belt','Headhunter','','UniqueAccessories',0,4500)")
-            db.execute("INSERT INTO prices VALUES ('Divine Orb','','','Currency',0,300)")
+            db.executescript(TABLE)
+            db.execute("INSERT INTO metadata VALUES (?,?,?,?)",
+                       (self.league, self.stamp, json.dumps({"divine": 300}), "{}"))
+            db.executemany("INSERT INTO prices(category,base,name,variant,corrupted,unit_ex,item_id) "
+                           "VALUES (?,?,?,?,?,?,'test')", rows)
+
+    def test_ninja_prices_bypass_model_and_gear_rules(self):
+        self.prices(("UniqueAccessories", "Heavy Belt", "Headhunter", "", 0, 4500),
+                    ("UniqueAccessories", "Heavy Belt", "Headhunter", "", 1, 1500),
+                    ("Currency", "Divine Orb", "", "", 0, 300),
+                    ("Fragments", "Breachstone", "", "", 0, 250),
+                    ("LineageSupportGems", "Arakaali's Lust", "", "", 0, 150),
+                    ("Runes", "Aldur's Legacy", "", "", 0, 1200))
         belt = "Item Class: Belts\nRarity: Unique\nHeadhunter\nHeavy Belt\n--------\nItem Level: 82"
-        self.assertEqual(self.score(belt)["color"], "purple")
-        self.assertEqual(self.score(belt + "\nUnidentified")["color"], "gray")
-        text = "Item Class: Stackable Currency\nRarity: Currency\nDivine Orb\n--------\nStack Size: 3/10"
-        self.assertEqual(self.score(text)["color"], "green")
+        stack = "Item Class: Stackable Currency\nRarity: Currency\nDivine Orb\n--------\nStack Size: 3/10"
+        router = Router()
+        router.model = Mock()
+        for mode in ("legacy", "shadow", "catboost"):
+            router.mode = mode
+            for text, ex, color in [
+                (belt, 4500, "purple"), (belt + "\nCorrupted", 1500, "green"), (stack, 900, "green"),
+                ("Item Class: Map Fragments\nRarity: Normal\nBreachstone\n--------", 250, "red"),
+                ("Item Class: Support Gems\nRarity: Gem\nArakaali's Lust\n--------", 150, "red"),
+                ("Item Class: Runes\nRarity: Unique\nAldur's Legacy\n--------", 1200, "green"),
+            ]:
+                with self.subTest(mode=mode, text=text), patch.object(market, "comparable") as comparable:
+                    result = router.evaluate(text, self.profile)
+                    self.assertNotIn("ml", result)
+                    self.assertEqual(result["color"], color)
+                    estimate = result["estimate"]
+                    self.assertEqual(estimate["source"], "poe.ninja")
+                    self.assertEqual((estimate["ex"], estimate["div"]), (ex, ex / 300))
+                    self.assertEqual(estimate["unit_ex"], ex / result["quantity"])
+                    comparable.assert_not_called()
+        self.assertEqual(router.evaluate(belt + "\nUnidentified", self.profile)["color"], "gray")
+        self.assertEqual(router.evaluate(belt.replace("Heavy", "Wide"), self.profile)["color"], "gray")
+        router.model.evaluate.assert_not_called()
+        self.assertEqual(inv.evaluate(stack, self.profile, use_market=False)["estimate"], {})
+
+    def test_exchange_level_and_ambiguous_entries(self):
+        self.prices(("UncutGems", "Uncut Skill Gem (Level 19)", "", "", 0, 3),
+                    ("UncutGems", "Uncut Skill Gem (Level 20)", "", "", 0, 1200),
+                    ("Currency", "Duplicate", "", "", 0, 40),
+                    ("Runes", "Duplicate", "", "", 0, 50),
+                    ("Runes", "Variant", "", "special", 0, 50),
+                    ("Runes", "Missing", "", "", 0, None),
+                    ("PrecursorTablets", "Tablet", "", "", 0, 40))
+        gem = "Item Class: Uncut Skill Gems\nRarity: Currency\nUncut Skill Gem\n--------\n"
+        self.assertEqual(self.score(gem + "Level: 20\nStack Size: 2/10")["estimate"]["ex"], 2400)
+        self.assertEqual(self.score(gem + "Level: 19")["estimate"]["ex"], 3)
+        self.assertEqual(self.score(gem + "Item Level: 20")["color"], "gray")
+        for name in ("Duplicate", "Variant", "Missing", "Tablet"):
+            self.assertEqual(self.score(f"Item Class: Runes\nRarity: Normal\n{name}\n--------")["color"], "gray")
+
+    def test_exchange_requires_current_league_and_snapshot(self):
+        text = "Item Class: Map Fragments\nRarity: Normal\nBreachstone\n--------"
+        self.assertEqual(self.score(text)["color"], "gray")
+        self.prices(("Fragments", "Breachstone", "", "", 0, 300))
+        self.assertEqual(self.score(text)["color"], "yellow")
+        self.assertEqual(self.score(text.replace("Map Fragments", "Quest Items"))["color"], "gray")
+        self.assertIsNone(market.economy(inv.parse(text), "Other"))
+        for offset in (-1, market.MAX_AGE):
+            with patch.object(market.time, "time", return_value=self.stamp + offset):
+                self.assertEqual(self.score(text)["color"], "gray")
 
     def test_compact_data_only(self):
         row = collector.compact({"base": "Gold Ring", "id": "private", "tradeUrl": "private",

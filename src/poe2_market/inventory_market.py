@@ -11,10 +11,12 @@ import time
 import urllib.error
 import urllib.request
 
-from .favours_prices import PATH, URL, read_only
+from .favours_prices import MAX_AGE, PATH, URL, read_only
+from .poe2_prices import EQUIPMENT, EXCHANGE, positive
 
 MARKET = PATH.with_name("inventory-market.sqlite3")
 AGE = 86400
+UNIQUE = {group for group in EQUIPMENT if group.startswith("Unique")}
 COLORS = ("red", "yellow", "green", "purple")
 EDGES = (1, 3, 10)
 BANDS = dict(zip(COLORS, zip((0, *EDGES), (*EDGES, None))))
@@ -98,25 +100,41 @@ def write(doc, tag, path):
 
 def economy(item, league):
     """Only price an unambiguous named item or exchange entry, never a rare by base."""
-    if not PATH.exists() or item["unidentified"]:
+    if item["unidentified"] or item["rarity"] in ("Rare", "Magic", "Quest"):
         return
-    unique = item["rarity"] == "Unique"
-    if not unique and item["rarity"] in ("Rare", "Magic", "Normal"):
+    if item.get("kind", "").startswith("quest"):
+        return
+    name, base = item["name"], item["base"]
+    if name == base:
+        # Exchange items have a single title, including some Normal fragments and Unique runes.
+        name, corrupted, groups = "", False, EXCHANGE
+        if item.get("exchange_level"):
+            base = f"{base} (Level {item['exchange_level']})"
+    elif item["rarity"] == "Unique":
+        corrupted, groups = item["corrupted"], UNIQUE
+    else:
         return
     try:
         with read_only(PATH) as db:
             meta = db.execute("SELECT stamp,rates FROM metadata WHERE league=?", (league,)).fetchone()
-            if not meta or not 0 <= time.time() - meta[0] < 7200:
+            if not meta or not 0 <= time.time() - meta[0] < MAX_AGE:
                 return
-            if unique:
-                rows = db.execute("SELECT unit_ex,variant FROM prices WHERE base=? AND name=? AND corrupted=? "
-                                  "AND category LIKE 'Unique%'", (item["base"], item["name"], item["corrupted"])).fetchall()
-            else:
-                rows = db.execute("SELECT unit_ex,variant FROM prices WHERE base=? AND name='' AND category NOT LIKE 'Unique%'",
-                                  (item["name"],)).fetchall()
-            if len(rows) == 1 and not rows[0][1] and rows[0][0] and rows[0][0] > 0:
-                return {"div": item.get("quantity", 1) * rows[0][0] / json.loads(meta[1])["divine"], "stamp": meta[0], "source": "poe.ninja"}
-    except (sqlite3.Error, OSError, KeyError, TypeError, ValueError, ZeroDivisionError):
+            divine = json.loads(meta[1])["divine"]
+            rows = db.execute(
+                "SELECT category,variant,unit_ex FROM prices WHERE base=? AND name=? AND corrupted=?",
+                (base, name, corrupted),
+            )
+            matches = [row for row in rows if row[0] in groups]
+            if len(matches) != 1:
+                return
+            category, variant, unit = matches[0]
+            if variant or not positive(unit) or not positive(divine):
+                return
+            total = item.get("quantity", 1) * unit
+            if positive(total) and positive(total / divine):
+                return dict(source="poe.ninja", category=category, stamp=meta[0],
+                            unit_ex=unit, ex=total, div=total / divine)
+    except (sqlite3.Error, OSError, KeyError, TypeError, ValueError, OverflowError):
         return
 
 
