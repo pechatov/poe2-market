@@ -1,4 +1,5 @@
 import json
+import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -51,8 +52,8 @@ class AdapterTest(unittest.TestCase):
         return ml.adapt(text, inv.parse(text), self.catalog)
 
     def test_hybrid_and_implicit(self):
-        row, unknown, issues = self.adapt(BOW.replace("\n", "\r\n"))
-        self.assertEqual((unknown, issues), ([], []))
+        row, unknown, skipped, issues = self.adapt(BOW.replace("\n", "\r\n"))
+        self.assertEqual((unknown, skipped, issues), ([], [], []))
         self.assertEqual((row["category"], row["ilvl"], row["corrupted"]), ("Bow", 81, False))
         self.assertEqual((row["free_prefix"], row["free_suffix"]), (2, 2))
         self.assertEqual((row["dps"], row["pdps"], row["edps"]), (135, 112.5, 22.5))
@@ -63,8 +64,34 @@ class AdapterTest(unittest.TestCase):
         self.assertEqual(c["hash"], "explicit.stat_12")
         self.assertNotIn("divine", json.dumps(row))
 
+    def test_skip_only_unknown_implicit(self):
+        model = Mock()
+        model.routes = {"Bow": (None, [])}
+        model.classify.return_value = {"ge1": False}
+        evaluator = ml.Evaluator(model, self.catalog)
+        features = Mock()
+        features.numeric.return_value = {}
+        self.enterContext(patch.dict(sys.modules, {"poe2fun_d.features": features}))
+        text = BOW.replace("{ Implicit Modifier", "{ Implicit Modifier }\n20% more Ignite duration\n{ Implicit Modifier")
+        result = evaluator.evaluate(text, inv.parse(text))
+        expected = self.adapt(BOW)[0]
+        model.classify.assert_called_once_with(expected)
+        self.assertEqual(features.numeric.call_args.args[0].implicit_json, expected["implicit_json"])
+        self.assertEqual(result["skipped_implicit"], ["20% more ignite duration"])
+        self.assertTrue(result["parser_complete"])
+        self.assertEqual(result["color"], "red")
+
+        self.catalog["implicit"].clear()
+        self.catalog["mapping"].pop("Bow:S2:explicit:#% to cold resistance")
+        result = evaluator.evaluate(BOW, inv.parse(BOW))
+        self.assertEqual(result["normalized"]["implicit_json"], [])
+        self.assertEqual(result["skipped_implicit"], ["+14 to strength"])
+        self.assertIn("+12% to cold resistance", result["unknown_modifiers"])
+        self.assertFalse(result["parser_complete"])
+        self.assertEqual(result["color"], "gray")
+
     def test_missing_data(self):
-        _, unknown, issues = self.adapt(BOW.replace(" (Tier: 1)", "").replace("1.50", "x"))
+        _, unknown, _, issues = self.adapt(BOW.replace(" (Tier: 1)", "").replace("1.50", "x"))
         self.assertEqual(len(unknown), 2)
         self.assertEqual(issues, ["missing_dps", "missing_tier"])
         self.assertTrue(self.adapt(BOW.replace("Mirrored", "Corrupted"))[0]["corrupted"])

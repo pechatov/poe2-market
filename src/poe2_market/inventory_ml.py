@@ -89,14 +89,16 @@ def build_catalog(snapshot, destination):
 def adapt(text, item, catalog):
     category = KINDS[item["kind"]]
     text = inv.clean(text)
-    explicit, implicit, unknown, issues = [], [], [], []
+    explicit, implicit = [], []
+    unknown_explicit, skipped_implicit, issues = [], [], []
     counts = Counter()
     for desc, body in BLOCK.findall(text):
         if re.search(r"\bImplicit Modifier\b", desc, re.I):
             line = normalize(body)
-            implicit.append(dict(description=line))
-            if NUMBER.sub("#", line).lstrip("+") not in catalog["implicit"].get(category, ()):
-                unknown.append(line)
+            if NUMBER.sub("#", line).lstrip("+") in catalog["implicit"].get(category, ()):
+                implicit.append(dict(description=line))
+            else:
+                skipped_implicit.append(line)
     for index, mod in enumerate(item["mods"]):
         side, tier = mod["side"], mod["tier"]
         counts[side] += 1
@@ -113,7 +115,7 @@ def adapt(text, item, catalog):
                     identity = catalog["mapping"][key]
                     break
         if not identity:
-            unknown.extend(lines)
+            unknown_explicit.extend(lines)
         for line in lines:
             entry = dict(text=line, modId=str(index), side=side, tier=tier, rawTier=raw)
             if identity:
@@ -140,7 +142,7 @@ def adapt(text, item, catalog):
                free_prefix=prefix, free_suffix=suffix, energyShield=energy, armour=armour, evasion=evasion,
                dps=dps and dps["total"], pdps=dps and dps["physical"], edps=dps and dps["elemental"],
                implicit_json=implicit, explicit_json=explicit)
-    return row, unknown, sorted(set(issues))
+    return row, unknown_explicit, skipped_implicit, sorted(set(issues))
 
 
 class Evaluator:
@@ -160,7 +162,7 @@ class Evaluator:
     def evaluate(self, text, item):
         from poe2fun_d.features import numeric
         start = time.perf_counter()
-        row, unknown, issues = adapt(text, item, self.catalog)
+        row, unknown_explicit, skipped_implicit, issues = adapt(text, item, self.catalog)
         category = row["category"]
         values = numeric(SimpleNamespace(**row))
         columns = self.model.routes[category][1]
@@ -172,12 +174,13 @@ class Evaluator:
             issues.append(result["reason"])
         color = "green" if result["ge1"] else "red"
         # A partially parsed item must never be discarded based on missing inputs.
-        if issues or (unknown and color == "red"):
+        if issues or (unknown_explicit and color == "red"):
             color = "gray"
         return dict(**result, color=color, category=category, normalized=row,
-                    features=features, unknown_modifiers=unknown, issues=issues,
+                    features=features, unknown_modifiers=skipped_implicit + unknown_explicit,
+                    skipped_implicit=skipped_implicit, issues=issues,
                     base_seen=row["base"] in self.catalog["bases"][category],
-                    parser_complete=not (issues or unknown),
+                    parser_complete=not (issues or unknown_explicit),
                     elapsed_ms=round((time.perf_counter()-start)*1000, 3))
 
 
@@ -204,7 +207,7 @@ class Router:
 
     def evaluate(self, text, profile):
         item = inv.evaluate(text, profile)
-        if self.mode == "legacy":
+        if self.mode == "legacy" or item["rarity"] not in ("Rare", "Magic"):
             return item
         ml = dict(mode=self.mode, model="poe2fun-d-1.0.0", legacy_color=item["color"])
         item["ml"] = ml
