@@ -34,6 +34,27 @@ Item Level: 81
 Mirrored
 Note: ~price 100 divine"""
 
+BOOTS = """Item Class: Boots
+Rarity: Rare
+Skull Urge
+Dragonscale Boots
+
+--------
+Evasion Rating: 394 (augmented)
+--------
+Requires: Level 75, 65 (augmented) Dex
+--------
+Item Level: 82
+--------
+{ Prefix Modifier "Hellion's" (Tier: 1) — Speed }
+35% increased Movement Speed
+{ Prefix Modifier "Vaporous" (Tier: 1) — Evasion }
++150(147-176) to Evasion Rating
+{ Suffix Modifier "of the Proficient" (Tier: 1) }
+35% reduced Attribute Requirements
+{ Suffix Modifier "of Archaeology" (Tier: 1) }
+16(15-18)% increased Rarity of Items found"""
+
 
 class AdapterTest(unittest.TestCase):
     def setUp(self):
@@ -131,3 +152,59 @@ class AdapterTest(unittest.TestCase):
                 router.reload()
                 self.assertEqual(router.mode, mode if mode != "typo" else "legacy")
             load.assert_called_once()
+
+    def test_craft_review_keeps_raw_model_result_and_shadow_color(self):
+        profile = inv.rules()
+        router = ml.Router()
+        router.model = Mock()
+        router.model.evaluate.return_value = dict(color="red", ge1=False, score=.006, threshold=.178)
+        router.mode = "shadow"
+        shadow = router.evaluate(BOOTS, profile)
+        self.assertEqual((shadow["color"], shadow["score"]), ("yellow", 88))
+        self.assertEqual(shadow["divine_range"], [1, 3])
+        router.mode = "catboost"
+        result = router.evaluate(BOOTS, profile)
+        self.assertEqual((result["base"], result["color"]), ("Dragonscale Boots", "blue"))
+        self.assertIsNone(result["divine_range"])
+        self.assertTrue(result["estimate"]["review"])
+        self.assertEqual(result["estimate"]["review_reason"], "craft")
+        self.assertEqual(result["craft"], dict(free_prefix=1, free_suffix=1, weak=["requirements"],
+                                                low_tier=[], candidate=True))
+        self.assertEqual((result["ml"]["color"], result["ml"]["score"]), ("red", .006))
+        self.assertFalse(result["ml"]["review"])
+        self.assertEqual(result["ml"]["legacy_range"], [1, 3])
+        for color in ("green", "gray"):
+            router.model.evaluate.return_value = dict(color=color)
+            self.assertEqual(router.evaluate(BOOTS, profile)["color"], color)
+
+    def test_weak_rolls_and_last_free_slot(self):
+        profile = inv.rules()
+        router = ml.Router()
+        router.mode = "catboost"
+        router.model = Mock()
+        router.model.evaluate.return_value = dict(color="red")
+        fifth = '\n{ Prefix Modifier "Test" (Tier: 2) }\n+125 to maximum Life'
+        sixth = '\n{ Fractured Suffix Modifier "Test" (Tier: 1) }\n+42% to Cold Resistance'
+        item = router.evaluate(BOOTS + fifth, profile)
+        self.assertEqual((item["color"], item["craft"]["free_prefix"], item["craft"]["free_suffix"]),
+                         ("blue", 0, 1))
+        low = BOOTS.replace('Proficient" (Tier: 1', 'Proficient" (Tier: 5')
+        self.assertEqual(router.evaluate(low, profile)["color"], "blue")
+        for bad in (BOOTS + fifth + sixth, BOOTS + fifth * 2, BOOTS + "\n--------\nCorrupted",
+                    BOOTS + fifth.replace("Tier: 2", "Tier: 5"),
+                    low.replace("to Evasion Rating", "to Stun Threshold")):
+            result = router.evaluate(bad, profile)
+            self.assertFalse(result["craft_candidate"])
+            self.assertEqual((result["color"], result["divine_range"]), ("red", [0, 1]))
+
+    def test_magic_craft_without_model(self):
+        router = ml.Router()
+        router.model = Mock()
+        text = BOW.replace("Rare", "Magic").replace("Mirrored", "").replace(
+            "+12(10-12)% to Cold Resistance", "20% increased Attack Speed")
+        for mode in ("legacy", "shadow", "catboost"):
+            router.mode = mode
+            result = router.evaluate(text, inv.rules())
+            self.assertEqual(result["color"], "blue")
+            self.assertIsNone(result["divine_range"])
+        router.model.evaluate.assert_not_called()

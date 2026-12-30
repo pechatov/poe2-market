@@ -1,5 +1,5 @@
 """Translate advanced English item text to the POE2FUN D feature schema."""
-from collections import Counter, defaultdict
+from collections import defaultdict
 import gzip
 import json
 import logging
@@ -91,7 +91,6 @@ def adapt(text, item, catalog):
     text = inv.clean(text)
     explicit, implicit = [], []
     unknown_explicit, skipped_implicit, issues = [], [], []
-    counts = Counter()
     for desc, body in BLOCK.findall(text):
         if re.search(r"\bImplicit Modifier\b", desc, re.I):
             line = normalize(body)
@@ -101,7 +100,6 @@ def adapt(text, item, catalog):
                 skipped_implicit.append(line)
     for index, mod in enumerate(item["mods"]):
         side, tier = mod["side"], mod["tier"]
-        counts[side] += 1
         if not tier:
             issues.append("missing_tier")
         raw = side[0].upper() + str(tier) if tier else None
@@ -127,12 +125,9 @@ def adapt(text, item, catalog):
             explicit.append(entry)
     if not explicit or not item["ilvl"]:
         issues.append("incomplete_item")
-    if len(item["mods"]) != len(re.findall(r"(?im)^\{[^}\n]*\b(?:Prefix|Suffix) Modifier\b", text)):
+    if not inv.complete_blocks(text, item):
         issues.append("incomplete_blocks")
-    slots = 2 if category == "Jewel" else 3
-    prefix, suffix = slots-counts["prefix"], slots-counts["suffix"]
-    if category in ("Waystone", "Tablet") or min(prefix, suffix) < 0:
-        prefix = suffix = None
+    prefix, suffix = inv.free_affixes(item)
     energy, armour, evasion = inv.defences(text)
     dps = inv.weapon_dps(text) if category in WEAPONS else None
     if category in WEAPONS and not dps:
@@ -232,6 +227,7 @@ class Router:
             item["estimate"] = {"source": ml["model"], "review": ml["review"]}
             item["color"] = ml["color"]
             item["divine_range"] = {"red": [0, 1], "green": [1, None], "gray": None}[ml["color"]]
+            inv.apply_craft_review(item)
         return item
 
 
