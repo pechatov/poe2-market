@@ -30,7 +30,10 @@
   },
   "craft_ilvl": 80,
   "craft_affix": 24,
-  "colors": {"red": "#ff514c", "yellow": "#ffcf43", "green": "#48ee94", "purple": "#c471ff", "gray": "#b3b9c4"},
+  "craft_min_points": 10,
+  "craft_max_tier": 3,
+  "craft_max_weak": 1,
+  "colors": {"red": "#ff514c", "yellow": "#ffcf43", "green": "#48ee94", "purple": "#c471ff", "blue": "#42caff", "gray": "#b3b9c4"},
   "attack_targets": {
     "daggers": [450, 560],
     "claws": [300, 370],

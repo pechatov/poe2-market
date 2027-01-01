@@ -42,10 +42,48 @@ class EvaluatorTests(unittest.TestCase):
 
     def test_boots_crafting_and_corruption(self):
         text = gear("Boots", (1, "35% increased Movement Speed"), rarity="Magic")
-        self.assertTrue(self.score(text)["craft_candidate"])
-        self.assertEqual(self.score(text)["color"], "red")
-        self.assertEqual(self.score(text + "\n--------\nCorrupted")["color"], "red")
-        self.assertEqual(self.score(text.replace("82", "71"))["color"], "red")
+        result = self.score(text)
+        self.assertTrue(result["craft_candidate"])
+        self.assertEqual(result["color"], "blue")
+        self.assertIsNone(result["divine_range"])
+        for status in ("Corrupted", "Mirrored", "Sanctified"):
+            self.assertEqual(self.score(text + "\n--------\n" + status)["color"], "red")
+        self.assertEqual(self.score(text.replace("82", "79"))["color"], "red")
+        self.assertEqual(self.score(text.replace("Tier: 1", "Tier: 3"))["color"], "red")
+
+    def test_magic_pair_with_modest_score_and_old_profile(self):
+        config = json.loads((inv.ROOT / "inventory.json").read_text())
+        del config["colors"]["blue"], config["craft_min_points"], config["craft_max_tier"], config["craft_max_weak"]
+        (Path(self.temp) / "inventory.json").write_text(json.dumps(config))
+        self.profile = inv.rules()
+        self.assertIn("blue", self.profile[0]["colors"])
+        prefix = gear("Boots", (1, "+164 to Armour"), rarity="Magic", ilvl=80)
+        pair = prefix + '\n{ Suffix Modifier "of Magma" (Tier: 2) }\n+40% to Fire Resistance'
+        result = self.score(pair)
+        self.assertEqual((result["score"], result["color"]), (30, "blue"))
+        self.assertEqual(result["estimate"]["review_reason"], "craft")
+        self.assertEqual((result["craft"]["free_prefix"], result["craft"]["free_suffix"]), (2, 2))
+        for bad in (prefix, pair.replace("Tier: 2", "Tier: 5"), pair.replace("Suffix", "Prefix"),
+                    pair.replace("+40% to Fire Resistance", "35% reduced Attribute Requirements"),
+                    pair + '\n{ Prefix Modifier "Lost" (Tier: 1) }'):
+            self.assertEqual(self.score(bad)["color"], "red")
+        self.assertEqual(self.score(pair.replace("+40% to Fire Resistance", "Novel stat"))["color"], "gray")
+        self.assertEqual(self.score(pair.replace("Tier: 2", "No tier"))["color"], "gray")
+
+    def test_crafting_counts_hybrid_once_and_checks_weapon_class(self):
+        bow = gear("Bows", (1, "175% increased Physical Damage\n+100 to Accuracy Rating"), rarity="Magic")
+        bow += '\n{ Suffix Modifier "Other" (Tier: 1) }\n25% increased Attack Speed'
+        self.assertEqual(self.score(bow)["color"], "blue")
+        self.assertEqual(self.score(bow.replace("Attack Speed", "Cast Speed"))["color"], "red")
+        self.assertEqual(self.score(bow)["craft"]["free_prefix"], 2)
+
+    def test_craft_space_for_jewels_and_non_equipment(self):
+        jewel = gear("Jewels", (1, "+100 to maximum Life"), (1, "+120 to maximum Mana"))
+        suffix = '\n{ Suffix Modifier "Test" (Tier: 2) }\n+37% to Fire Resistance'
+        self.assertEqual(self.score(jewel + suffix)["craft"]["free_suffix"], 1)
+        self.assertFalse(self.score(jewel + suffix * 2)["craft_candidate"])
+        for kind in ("Waystones", "Precursor Tablets", "Life Flasks", "Charms", "Relics"):
+            self.assertFalse(self.score(gear(kind, (1, "+100 to maximum Life")))["craft_candidate"])
 
     def test_unknown_is_not_junk(self):
         for item in [gear("Rings"), gear("Rings", (1, "Novel stat")),
@@ -127,7 +165,8 @@ class EvaluatorTests(unittest.TestCase):
                 self.assertEqual(self.score(self.with_stats(item, stats))["color"], "purple")
         utility = gear("One Hand Maces", (1, "+4 to Level of all Melee Skills"), (1, "26% increased Attack Speed"))
         result = self.score(self.with_stats(utility, "Physical Damage: 20-40\nAttacks per Second: 1.1"))
-        self.assertEqual(result["color"], "red")
+        self.assertEqual(result["color"], "blue")
+        self.assertEqual(self.score(utility.replace("82", "70"))["color"], "red")
         self.assertEqual(result["estimate"]["reason"], "weapon_affixes")
         self.assertNotIn("low_weapon_dps", dict(result["adjustments"]))
 
@@ -135,7 +174,8 @@ class EvaluatorTests(unittest.TestCase):
         for kind in ("Staves", "Wands", "Foci"):
             item = gear(kind, (2, "+4 to Level of all Cold Spell Skills"), (1, "50% more Spell Damage"))
             result = self.score(item)
-            self.assertEqual(result["color"], "yellow" if kind == "Foci" else "red")
+            self.assertEqual(result["color"], "yellow" if kind == "Foci" else "blue")
+            self.assertEqual(self.score(item.replace("82", "70"))["color"], "yellow" if kind == "Foci" else "red")
             self.assertNotIn("dps", result)
         single = gear("Rings", (1, "Adds 10 to 20 Physical Damage to Attacks")).replace("Example", "Gold Ring")
         self.assertFalse(self.score(single)["bonuses"])

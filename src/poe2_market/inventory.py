@@ -24,6 +24,8 @@ EQUIPMENT = ATTACK | SHIELDS | {"sceptres", "wands", "staves", "foci", "bucklers
                                "rings", "amulets", "belts", "body armours", "helmets",
                                "boots", "gloves", "quivers", "jewels", "waystones", "tablets",
                                "precursor tablets", "charms", "life flasks", "mana flasks", "relics"}
+CRAFTABLE = EQUIPMENT - {"waystones", "tablets", "precursor tablets", "charms",
+                         "life flasks", "mana flasks", "relics"}
 
 
 def rules():
@@ -36,8 +38,10 @@ def rules():
     defaults = json.loads((ROOT / "inventory.json").read_text())
     for key in ("attack_targets", "caster_groups"):
         config[key] = {**defaults[key], **config.get(key, {})}
-    config["colors"].setdefault("purple", defaults["colors"]["purple"])
+    for color in ("purple", "blue"):
+        config["colors"].setdefault(color, defaults["colors"][color])
     for key in ("purple", "weapon_min_useful", "weapon_max_tier", "weapon_affixes",
+                "craft_ilvl", "craft_affix", "craft_min_points", "craft_max_tier", "craft_max_weak",
                 "sceptre_floors", "preferred_bases", "slot_combos"):
         config.setdefault(key, defaults[key])
     if set(config["attack_targets"]) != ATTACK or any(
@@ -53,14 +57,17 @@ def rules():
                         re.compile(row["pattern"], re.I), weights, row["label"]))
     if not 1 <= config["weapon_min_useful"] <= 6 or not 1 <= config["weapon_max_tier"] <= 10:
         raise ValueError("Invalid weapon affix requirements")
-    for color in ("gray", "red", "yellow", "green", "purple"):
+    if not (1 <= config["craft_max_tier"] <= 10 and 0 <= config["craft_max_weak"] <= 4
+            and config["craft_min_points"] > 0 and config["craft_affix"] > 0 and config["craft_ilvl"] > 0):
+        raise ValueError("Invalid crafting thresholds")
+    for color in ("gray", "red", "yellow", "green", "purple", "blue"):
         if not re.fullmatch(r"#[0-9a-fA-F]{6}", config["colors"][color]):
             raise ValueError("Invalid frame color")
     if not entries or len({r[0] for r in entries}) != len(entries):
         raise ValueError("Missing or duplicate affix rules")
     bases = ROOT / "inventory-bases.json"
     base_rules = bases.read_text() if bases.exists() else "{}"
-    version = hashlib.sha256(("gear-v3" + json.dumps(config, sort_keys=True) + table + base_rules).encode()).hexdigest()[:16]
+    version = hashlib.sha256(("gear-v4" + json.dumps(config, sort_keys=True) + table + base_rules).encode()).hexdigest()[:16]
     return config, entries, version
 
 
@@ -74,7 +81,7 @@ def clean(text):
 
 def parse(text):
     text = clean(text)
-    header = text.split("\n--------", 1)[0].splitlines()
+    header = text.split("\n--------", 1)[0].rstrip().splitlines()
     level = re.search(r"(?m)^Item Level: (\d+)", text)
     item = dict(kind=header[0][12:].strip().lower().replace("-", " "), rarity=header[1][8:].strip(),
                 name=header[2], base=header[-1], ilvl=int(level[1]) if level else 0,
@@ -186,17 +193,68 @@ def defences(text):
     return [values.get(k, 0) for k in ("Energy Shield", "Armour", "Evasion Rating")]
 
 
+def affix_focus(kind, config):
+    if kind in ("wands", "staves"):
+        return set(config["caster_groups"][kind]) | {"mana", "infusions"}
+    if kind in ATTACK:
+        groups = config["weapon_affixes"]
+        return set(groups["attack"]) | set(groups.get(kind, ()))
+    return set(config["caster_groups"].get(kind, ()))
+
+
+def complete_blocks(text, item):
+    headers = re.findall(r"(?im)^\{[^}\n]*\b(?:Prefix|Suffix) Modifier\b", text)
+    return len(item["mods"]) == len(headers)
+
+
+def free_affixes(item):
+    """Unused slots against the rare cap, including for magic bases."""
+    limit = 2 if item["kind"] == "jewels" else 3
+    prefixes = sum(m["side"] == "prefix" for m in item["mods"])
+    suffixes = len(item["mods"]) - prefixes
+    current = 1 if item["rarity"] == "Magic" else limit
+    if item["kind"] not in CRAFTABLE or max(prefixes, suffixes) > current:
+        return None, None
+    return limit - prefixes, limit - suffixes
+
+
+def craft_potential(item, text, config):
+    mods = item["mods"]
+    prefix, suffix = free_affixes(item)
+    if (not (prefix or suffix) or item["corrupted"] or item["ilvl"] < config["craft_ilvl"]
+            or not complete_blocks(text, item)):
+        return None
+
+    focus = affix_focus(item["kind"], config)
+    weak, low_tier = [], []
+    best = 0
+    for mod in mods:
+        key = mod["id"]
+        # A poor roll of a weak stat still consumes just one slot.
+        if mod["tier"] > config["craft_max_tier"]:
+            low_tier.append(key)
+        elif mod["points"] < config["craft_min_points"] or (focus and key not in focus):
+            weak.append(key)
+        elif mod["tier"] <= 2:
+            best = max(best, mod["points"])
+
+    allowed = config["craft_max_weak"] if len(mods) >= 3 else 0
+    minimum = config["craft_affix"] if len(mods) == 1 else config["craft_min_points"]
+    return dict(free_prefix=prefix, free_suffix=suffix, weak=weak, low_tier=low_tier,
+                candidate=best >= minimum and len(weak) + len(low_tier) <= allowed)
+
+
+def apply_craft_review(item):
+    if item["color"] == "red" and item["craft_candidate"]:
+        item.update(color="blue", divine_range=None)
+        item["estimate"].update(review=True, review_reason="craft")
+
+
 def appraisal(item, text, config, score, unknown, profile, use_market):
     kind, base = item["kind"], item["base"]
     caster = kind in ("wands", "staves")
     weapon = kind in ATTACK or caster
-    if caster:
-        focus = set(config["caster_groups"][kind]) | {"mana", "infusions"}
-    elif weapon:
-        groups = config["weapon_affixes"]
-        focus = set(groups["attack"]) | set(groups.get(kind, ()))
-    else:
-        focus = set(config["caster_groups"].get(kind, ()))
+    focus = affix_focus(kind, config)
     preferred = set(profile.get("preferred", []))
     if "energy_shield" in profile.get("defence", ()):
         preferred.update(("es", "es_pct"))
@@ -336,9 +394,7 @@ def evaluate(text, profile=None, *, use_market=True):
         weapon_score(item, text, config, strong, score + sum(n for _, n in adjustments), adjustments)
     score += sum(delta for reason, delta in adjustments)
     unknown = sum(m["id"] == "unknown" for m in mods)
-    craft = (not item["corrupted"] and (len(mods) <= 4 or any(m["fractured"] for m in mods))
-             and item["ilvl"] >= config["craft_ilvl"]
-             and any(m["points"] >= config["craft_affix"] and m["tier"] <= 2 for m in mods))
+    craft = craft_potential(item, text, config) if supported and not unknown else None
     if supported and unknown < len(mods):
         color, estimate = appraisal(item, text, config, score, unknown, base, use_market)
     else:
@@ -352,9 +408,11 @@ def evaluate(text, profile=None, *, use_market=True):
     # The suggested band includes class-specific floors and ceilings. The raw
     # comparable price in estimate may fall outside this range.
     bounds = list(market.BANDS[color]) if color in market.BANDS else None
-    item.update(divine_range=bounds, estimate=estimate, craft_candidate=craft and not unknown and supported)
-    return dict(**item, bonuses=bonuses, adjustments=adjustments, score=score, color=color, version=version,
+    item.update(divine_range=bounds, estimate=estimate, craft=craft, craft_candidate=bool(craft and craft["candidate"]),
+                bonuses=bonuses, adjustments=adjustments, score=score, color=color, version=version,
                 league=config["league"], unknown=unknown)
+    apply_craft_review(item)
+    return item
 
 
 def history(path):
@@ -399,7 +457,7 @@ def main():
     sub.add_parser("show").add_argument("id", type=int)
     feedback = sub.add_parser("label")
     feedback.add_argument("id", type=int)
-    feedback.add_argument("color", choices=["gray", "red", "yellow", "green", "purple"])
+    feedback.add_argument("color", choices=["gray", "red", "yellow", "green", "purple", "blue"])
     feedback.add_argument("--sold-ex", type=float)
     args = parser.parse_args()
     db = history(DATABASE)
